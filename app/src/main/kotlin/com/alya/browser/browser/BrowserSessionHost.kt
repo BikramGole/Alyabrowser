@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -14,6 +16,7 @@ import android.webkit.WebViewClient
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONTokener
 
 data class BrowserTab(
     val id: Long,
@@ -29,12 +32,30 @@ data class BrowserTab(
 class BrowserSessionHost(context: Context) {
     private val context = context
     private val webViews = mutableMapOf<Long, WebView>()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var nextId = 1L
 
     var tabs by mutableStateOf(listOf<BrowserTab>())
         private set
     var activeTabId by mutableStateOf(0L)
         private set
+    var isAutoScrolling by mutableStateOf(false)
+        private set
+    var autoScrollSpeed by mutableStateOf(ScrollSpeed.MEDIUM)
+        private set
+
+    private val autoScrollTick = object : Runnable {
+        override fun run() {
+            if (!isAutoScrolling) return
+            val view = webViews[activeTabId]
+            if (view == null || !view.canScrollVertically(1)) {
+                isAutoScrolling = false
+                return
+            }
+            view.scrollBy(0, autoScrollSpeed.pixelsPerTick)
+            mainHandler.postDelayed(this, AUTO_SCROLL_INTERVAL_MS)
+        }
+    }
 
     init {
         openTab()
@@ -44,6 +65,7 @@ class BrowserSessionHost(context: Context) {
         get() = tabs.firstOrNull { it.id == activeTabId }
 
     fun openTab(): Long {
+        stopAutoScroll()
         val id = nextId++
         tabs = tabs + BrowserTab(id)
         activeTabId = id
@@ -53,10 +75,14 @@ class BrowserSessionHost(context: Context) {
     }
 
     fun selectTab(id: Long) {
-        if (tabs.any { it.id == id }) activeTabId = id
+        if (tabs.any { it.id == id }) {
+            if (activeTabId != id) stopAutoScroll()
+            activeTabId = id
+        }
     }
 
     fun closeTab(id: Long) {
+        if (id == activeTabId) stopAutoScroll()
         if (tabs.size == 1) {
             val onlyId = tabs.first().id
             webViews.remove(onlyId)?.destroy()
@@ -87,18 +113,22 @@ class BrowserSessionHost(context: Context) {
     fun navigate(id: Long, destination: String) {
         val uri = Uri.parse(destination)
         if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
+        if (id == activeTabId) stopAutoScroll()
         webViewFor(id).loadUrl(uri.toString())
     }
 
     fun goBack(id: Long) {
+        if (id == activeTabId) stopAutoScroll()
         webViews[id]?.takeIf(WebView::canGoBack)?.goBack()
     }
 
     fun goForward(id: Long) {
+        if (id == activeTabId) stopAutoScroll()
         webViews[id]?.takeIf(WebView::canGoForward)?.goForward()
     }
 
     fun reload(id: Long) {
+        if (id == activeTabId) stopAutoScroll()
         webViews[id]?.reload()
     }
 
@@ -107,7 +137,78 @@ class BrowserSessionHost(context: Context) {
         update(id) { it.copy(loading = false) }
     }
 
+    fun scroll(id: Long, direction: ScrollDirection, speed: ScrollSpeed = ScrollSpeed.MEDIUM) {
+        val view = webViews[id] ?: return
+        val viewport = (view.height.takeIf { it > 0 } ?: 800)
+        val stepFactor = when (speed) {
+            ScrollSpeed.SLOW -> 0.4f
+            ScrollSpeed.MEDIUM -> 0.75f
+            ScrollSpeed.FAST -> 1.15f
+        }
+        val delta = (viewport * stepFactor).toInt().coerceAtLeast(180)
+        when (direction) {
+            ScrollDirection.DOWN -> {
+                stopAutoScroll()
+                view.evaluateJavascript("window.scrollBy({top:$delta,behavior:'smooth'});", null)
+            }
+            ScrollDirection.UP -> {
+                stopAutoScroll()
+                view.evaluateJavascript("window.scrollBy({top:-$delta,behavior:'smooth'});", null)
+            }
+            ScrollDirection.TOP -> {
+                stopAutoScroll()
+                view.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'});", null)
+            }
+            ScrollDirection.BOTTOM -> {
+                stopAutoScroll()
+                view.evaluateJavascript(
+                    "window.scrollTo({top:document.body?document.body.scrollHeight:0,behavior:'smooth'});",
+                    null,
+                )
+            }
+        }
+    }
+
+    fun startAutoScroll(speed: ScrollSpeed = autoScrollSpeed) {
+        autoScrollSpeed = speed
+        val view = webViews[activeTabId] ?: return
+        if (!view.canScrollVertically(1)) {
+            isAutoScrolling = false
+            return
+        }
+        mainHandler.removeCallbacks(autoScrollTick)
+        isAutoScrolling = true
+        mainHandler.post(autoScrollTick)
+    }
+
+    fun stopAutoScroll() {
+        isAutoScrolling = false
+        mainHandler.removeCallbacks(autoScrollTick)
+    }
+
+    fun toggleAutoScroll() {
+        if (isAutoScrolling) stopAutoScroll() else startAutoScroll(autoScrollSpeed)
+    }
+
+    fun extractVisiblePageText(id: Long, maxChars: Int = 8000, onResult: (String?) -> Unit) {
+        val view = webViews[id]
+        if (view == null) {
+            onResult(null)
+            return
+        }
+        val bounded = maxChars.coerceIn(500, 12000)
+        val script = "(function(){var t=(document.body&&document.body.innerText)||'';return t.slice(0,$bounded);})();"
+        view.evaluateJavascript(script) { raw ->
+            val text = runCatching {
+                if (raw.isNullOrBlank() || raw == "null") null
+                else JSONTokener(raw).nextValue() as? String
+            }.getOrNull()?.trim()?.takeIf(String::isNotEmpty)
+            onResult(text)
+        }
+    }
+
     fun destroy() {
+        stopAutoScroll()
         webViews.values.toList().forEach { view ->
             (view.parent as? ViewGroup)?.removeView(view)
             view.stopLoading()
@@ -182,4 +283,8 @@ class BrowserSessionHost(context: Context) {
         .getOrNull()
         ?.takeIf(String::isNotBlank)
         ?: "New tab"
+
+    private companion object {
+        const val AUTO_SCROLL_INTERVAL_MS = 32L
+    }
 }
