@@ -1,5 +1,6 @@
 package com.alya.browser.ai
 
+import com.alya.browser.browser.ALYA_SEARCH_URL_PREFIX
 import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.ScrollDirection
@@ -7,7 +8,6 @@ import com.alya.browser.browser.ScrollSpeed
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 sealed interface AiValidationResult {
     data class ValidAction(
@@ -76,8 +76,8 @@ object AiActionValidator {
                 if (query.isEmpty() || query.length > MAX_QUERY_CHARS) {
                     return AiValidationResult.Rejected("Invalid search query")
                 }
-                val destination = "https://www.google.com/search?q=${
-                    URLEncoder.encode(query, StandardCharsets.UTF_8)
+                val destination = "$ALYA_SEARCH_URL_PREFIX${
+                    URLEncoder.encode(query, "UTF-8")
                 }"
                 AiValidationResult.ValidAction(
                     action = BrowserAction.Navigate(destination),
