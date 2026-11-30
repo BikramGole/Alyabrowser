@@ -68,6 +68,28 @@ class AiOrchestratorTest {
     }
 
     @Test
+    fun extractKeyPointsFallsBackLocallyWhenUnconfigured() {
+        val fake = FakeModelClient { error("Should not be called") }
+        val orchestrator = AiOrchestrator(fake)
+
+        val outcome = runBlockingSimple {
+            orchestrator.handleCommand(
+                input = "Extract the key points from this page",
+                config = AiConfig(apiKey = ""),
+                pageTitle = "Alya Docs",
+                pageUrl = "https://example.com",
+                pageText = "Alya is a large-screen Android browser built with Kotlin and Compose. It supports voice commands and auto-scroll.",
+            )
+        }
+
+        assertEquals(0, fake.calls)
+        assertTrue(outcome is AiOutcome.ShowReply)
+        val reply = (outcome as AiOutcome.ShowReply).message
+        assertTrue(reply.contains("•"))
+        assertTrue(reply.contains("Local preview"))
+    }
+
+    @Test
     fun rejectsPromptInjectionInModelOutput() {
         val fake = FakeModelClient {
             AiModelResponse.Success("""{"version":1,"action":"navigate","url":"javascript:alert(1)"}""")
