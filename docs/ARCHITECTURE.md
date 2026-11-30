@@ -6,10 +6,12 @@ Alya is a large-screen-first Android browser built with Kotlin, Jetpack Compose,
 
 ## Ownership
 
-- `MainActivity` owns the window, runtime `RECORD_AUDIO` permission launcher, `SharedPreferences` for user-supplied AI configuration, and composes `AlyaBrowser`.
-- `BrowserScreen` renders the adaptive toolbar, tab strip, address bar, scroll/auto-scroll controls, keyboard shortcuts (`Ctrl+L`, `Ctrl+T`, `Ctrl+W`, `Ctrl+R`, `Ctrl+Shift+A`, `Ctrl+Shift+S`, `Alt+Left/Right`), and adaptive AI Assistant pane (side pane on `>= 840.dp`, bottom overlay on compact widths).
-- `BrowserSessionHost` owns tab metadata, one `WebView` per tab, smooth scrolling, configurable-speed auto-scroll (`Slow`, `Medium`, `Fast`), and bounded read-only page text extraction (`evaluateJavascript`). Releases every `WebView` and stops auto-scroll on `destroy()`.
-- `BrowserActionParser` maps direct user text or final speech results (with optional `"Hey Alya"` / `"Alya"` wake-phrase stripping) to allowlisted `BrowserAction`s.
+- `MainActivity` owns the window, runtime `RECORD_AUDIO` permission launcher, `SharedPreferences` for user-supplied AI configuration and the appearance palette, and composes `AlyaTheme` plus `AlyaBrowser`.
+- `BrowserScreen` renders the adaptive top bar (logo, tabs count, Settings), address toolbar with the single AI entry point, keyboard shortcuts (`Ctrl+L`, `Ctrl+T`, `Ctrl+W`, `Ctrl+R`, `Ctrl+Shift+A`, `Ctrl+Shift+S`, `Ctrl+,`, `Alt+Left/Right`), and voice/scroll controls. Tabs live in a favicon-only vertical rail on `>= 1200.dp` and a slide-over drawer below that width. The AI Assistant appears as a side pane on `>= 840.dp` and as a bottom sheet on compact widths.
+- `AlyaHomeScreen` renders the custom new-tab surface with DuckDuckGo search, quick links, and an assistant entry. `SettingsOverlay` provides runtime appearance selection and browser/about information.
+- `AlyaTheme` exposes a `CompositionLocal` palette so Midnight and Catppuccin variants recolor the whole UI without restarting.
+- `BrowserSessionHost` owns tab metadata (including captured favicons and page errors), one `WebView` per tab, smooth scrolling, configurable-speed auto-scroll (`Slow`, `Medium`, `Fast`), and bounded read-only page text extraction (`evaluateJavascript`). New tabs start blank so the Compose home surface is shown. Releases every `WebView` and stops auto-scroll on `destroy()`.
+- `BrowserActionParser` maps direct user text or final speech results (with optional `"Hey Alya"` / `"Alya"` wake-phrase stripping) to allowlisted `BrowserAction`s. Web searches use DuckDuckGo (`https://duckduckgo.com/?q=`); new tabs and last-tab resets land on the Alya home surface.
 - `VoiceController` and `VoiceStateMachine` own `SpeechRecognizer` and `TextToSpeech` lifecycles on the main thread, preventing overlapping recognition requests and separating interim/final/speaking states.
 - `AiOrchestrator`, `AiActionValidator`, and `OpenRouterClient` separate untrusted model JSON parsing, schema version 1 validation, allowlist authorization, and HTTPS transport.
 
