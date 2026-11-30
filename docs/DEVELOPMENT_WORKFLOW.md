@@ -34,4 +34,4 @@ Practical consequences:
 
 ## Preparation scope
 
-The current task prepares tooling, rules, and skills only. Do not begin browser feature implementation until a separate implementation request establishes the first product slice.
+Environment-preparation tasks should not start browser feature implementation. A separate user request authorizes implementation; follow the requested product slice and keep the work bounded to it.
