@@ -42,6 +42,17 @@ class AiActionValidatorTest {
             ),
             autoScroll,
         )
+
+        val search = AiActionValidator.validate(
+            """{"version":1,"action":"search","query":"kotlin lang"}""",
+        )
+        assertEquals(
+            AiValidationResult.ValidAction(
+                BrowserAction.Navigate("https://duckduckgo.com/?q=kotlin+lang"),
+                "Searching for kotlin lang.",
+            ),
+            search,
+        )
     }
 
     @Test
