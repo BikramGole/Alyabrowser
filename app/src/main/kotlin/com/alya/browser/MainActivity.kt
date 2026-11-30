@@ -27,7 +27,9 @@ import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.ui.AssistantEntry
 import com.alya.browser.ui.BrowserScreen
+import com.alya.browser.ui.theme.AlyaPaletteId
 import com.alya.browser.ui.theme.AlyaTheme
+import com.alya.browser.voice.SpeechSpeed
 import com.alya.browser.voice.VoiceController
 import kotlinx.coroutines.launch
 
@@ -35,8 +37,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            AlyaTheme {
-                AlyaBrowser(activity = this)
+            val prefs = remember {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            }
+            var paletteId by remember {
+                mutableStateOf(
+                    runCatching {
+                        AlyaPaletteId.valueOf(prefs.getString(KEY_THEME, "") ?: "")
+                    }.getOrDefault(AlyaPaletteId.MIDNIGHT),
+                )
+            }
+            AlyaTheme(paletteId = paletteId) {
+                AlyaBrowser(
+                    activity = this,
+                    paletteId = paletteId,
+                    onPaletteChange = { selected ->
+                        paletteId = selected
+                        prefs.edit().putString(KEY_THEME, selected.name).apply()
+                    },
+                )
             }
         }
     }
@@ -45,9 +64,14 @@ class MainActivity : ComponentActivity() {
 private const val PREFS_NAME = "alya_ai_settings"
 private const val KEY_API_KEY = "openrouter_api_key"
 private const val KEY_MODEL = "openrouter_model"
+private const val KEY_THEME = "theme_palette"
 
 @Composable
-private fun AlyaBrowser(activity: Activity) {
+private fun AlyaBrowser(
+    activity: Activity,
+    paletteId: AlyaPaletteId,
+    onPaletteChange: (AlyaPaletteId) -> Unit,
+) {
     val browser = remember(activity) { BrowserSessionHost(activity) }
     val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
     val scope = rememberCoroutineScope()
@@ -84,7 +108,10 @@ private fun AlyaBrowser(activity: Activity) {
             is BrowserAction.Scroll -> browser.scroll(tabId, action.direction, action.speed)
             is BrowserAction.StartAutoScroll -> browser.startAutoScroll(action.speed)
             is BrowserAction.StopAutoScroll -> browser.stopAutoScroll()
-            is BrowserAction.SummarizePage, is BrowserAction.TranslatePage -> Unit
+            is BrowserAction.SummarizePage,
+            is BrowserAction.ExtractKeyPoints,
+            is BrowserAction.TranslatePage,
+            -> Unit
         }
     }
 
@@ -97,6 +124,7 @@ private fun AlyaBrowser(activity: Activity) {
 
         val quickParsed = BrowserActionParser.parse(trimmed)
         val needsPageContext = quickParsed is BrowserAction.SummarizePage ||
+            quickParsed is BrowserAction.ExtractKeyPoints ||
             quickParsed is BrowserAction.TranslatePage ||
             (quickParsed is BrowserAction.Navigate && aiConfig.isConfigured && trimmed.endsWith("?"))
 
@@ -192,9 +220,14 @@ private fun AlyaBrowser(activity: Activity) {
     val voiceUi = voiceController.uiState
     BrowserScreen(
         browser = browser,
+        paletteId = paletteId,
+        onPaletteChange = onPaletteChange,
         voiceStatus = voiceUi.statusText,
         isListening = voiceUi.isListening,
         isSpeaking = voiceUi.isSpeaking,
+        isSpeechPaused = voiceUi.isSpeechPaused,
+        speechProgress = voiceUi.speechProgress,
+        speechSpeed = voiceUi.speechSpeed,
         ttsEnabled = voiceUi.ttsEnabled,
         assistantEntries = assistantEntries,
         isAiBusy = isAiBusy,
@@ -207,13 +240,24 @@ private fun AlyaBrowser(activity: Activity) {
             }
         },
         onToggleTts = { voiceController.toggleTts() },
+        onSpeechPlayPause = {
+            val lastReply = assistantEntries.lastOrNull { !it.fromUser }?.text
+            voiceController.resumeOrPlay(lastReply)
+        },
+        onStopSpeaking = { voiceController.stopSpeaking() },
+        onSpeechSpeedChange = { speed: SpeechSpeed -> voiceController.setSpeechSpeed(speed) },
         onSubmit = { input ->
             voiceController.resetStatus()
-            val action = BrowserActionParser.parse(input)
-            if (action is BrowserAction.SummarizePage || action is BrowserAction.TranslatePage) {
-                handleNaturalCommand(input, recordInAssistant = true, speakOutcome = false)
-            } else {
-                executeAction(action)
+            if (input.isNotBlank()) {
+                val action = BrowserActionParser.parse(input)
+                if (action is BrowserAction.SummarizePage ||
+                    action is BrowserAction.ExtractKeyPoints ||
+                    action is BrowserAction.TranslatePage
+                ) {
+                    handleNaturalCommand(input, recordInAssistant = true, speakOutcome = false)
+                } else {
+                    executeAction(action)
+                }
             }
         },
         onAssistantPrompt = { prompt ->
