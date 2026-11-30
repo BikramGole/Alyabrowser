@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -26,6 +27,8 @@ data class BrowserTab(
     val progress: Int = 0,
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
+    val lastError: String? = null,
+    val favicon: Bitmap? = null,
 )
 
 /** Owns independent WebView instances and their navigation state for each tab. */
@@ -70,7 +73,6 @@ class BrowserSessionHost(context: Context) {
         tabs = tabs + BrowserTab(id)
         activeTabId = id
         createWebView(id)
-        navigate(id, "https://www.google.com")
         return id
     }
 
@@ -89,7 +91,6 @@ class BrowserSessionHost(context: Context) {
             tabs = listOf(BrowserTab(onlyId))
             activeTabId = onlyId
             createWebView(onlyId)
-            navigate(onlyId, "https://www.google.com")
             return
         }
 
@@ -114,6 +115,7 @@ class BrowserSessionHost(context: Context) {
         val uri = Uri.parse(destination)
         if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
         if (id == activeTabId) stopAutoScroll()
+        update(id) { it.copy(lastError = null) }
         webViewFor(id).loadUrl(uri.toString())
     }
 
@@ -129,6 +131,7 @@ class BrowserSessionHost(context: Context) {
 
     fun reload(id: Long) {
         if (id == activeTabId) stopAutoScroll()
+        update(id) { it.copy(lastError = null) }
         webViews[id]?.reload()
     }
 
@@ -220,6 +223,7 @@ class BrowserSessionHost(context: Context) {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(id: Long): WebView {
         return WebView(context).apply {
+            setBackgroundColor(android.graphics.Color.rgb(16, 18, 22))
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -238,7 +242,15 @@ class BrowserSessionHost(context: Context) {
                 ): Boolean = request.url.scheme !in setOf("http", "https")
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                    update(id) { it.copy(url = url.orEmpty(), loading = true, progress = 0) }
+                    update(id) {
+                        it.copy(
+                            url = url.orEmpty(),
+                            loading = true,
+                            progress = 0,
+                            lastError = null,
+                            favicon = null,
+                        )
+                    }
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
@@ -254,18 +266,38 @@ class BrowserSessionHost(context: Context) {
                     }
                 }
 
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: WebResourceError,
+                ) {
+                    if (!request.isForMainFrame) return
+                    val message = error.description?.toString()?.takeIf(String::isNotBlank)
+                        ?: "Unable to load page"
+                    update(id) { it.copy(loading = false, lastError = message) }
+                }
+
                 override fun onReceivedSslError(
                     view: WebView,
                     handler: SslErrorHandler,
                     error: android.net.http.SslError,
                 ) {
                     handler.cancel()
-                    update(id) { it.copy(loading = false) }
+                    update(id) {
+                        it.copy(
+                            loading = false,
+                            lastError = "Connection blocked: invalid SSL certificate",
+                        )
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onReceivedTitle(view: WebView, title: String?) {
                     if (!title.isNullOrBlank()) update(id) { it.copy(title = title) }
+                }
+
+                override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+                    if (icon != null) update(id) { it.copy(favicon = icon) }
                 }
 
                 override fun onProgressChanged(view: WebView, newProgress: Int) {
