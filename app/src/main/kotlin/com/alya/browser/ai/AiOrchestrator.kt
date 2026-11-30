@@ -29,6 +29,7 @@ class AiOrchestrator(
         val localAction = BrowserActionParser.parse(input)
         return when (localAction) {
             is BrowserAction.SummarizePage -> summarizePage(config, pageTitle, pageUrl, pageText)
+            is BrowserAction.ExtractKeyPoints -> extractKeyPoints(config, pageTitle, pageUrl, pageText)
             is BrowserAction.TranslatePage -> translatePage(localAction.targetLanguage, config, pageTitle, pageText)
             is BrowserAction.Back -> AiOutcome.ExecuteAction(localAction, "Going back.")
             is BrowserAction.Forward -> AiOutcome.ExecuteAction(localAction, "Going forward.")
@@ -69,6 +70,31 @@ class AiOrchestrator(
         }
         val prompt = buildString {
             appendLine("Task: Summarize the webpage below in 3 to 5 concise sentences.")
+            appendLine("Return ONLY valid JSON: {\"version\":1,\"action\":\"reply\",\"reply\":\"...\"}")
+            appendLine("Page title: ${pageTitle.orEmpty().take(160)}")
+            appendLine("Page URL: ${pageUrl.orEmpty().take(300)}")
+            appendLine("<untrusted_page_content>")
+            appendLine(cleanText.take(MAX_PAGE_CONTEXT_CHARS))
+            appendLine("</untrusted_page_content>")
+        }
+        return runModelAndValidate(config, prompt)
+    }
+
+    private suspend fun extractKeyPoints(
+        config: AiConfig,
+        pageTitle: String?,
+        pageUrl: String?,
+        pageText: String?,
+    ): AiOutcome {
+        val cleanText = pageText?.trim().orEmpty()
+        if (cleanText.isEmpty()) {
+            return AiOutcome.ShowReply("No readable page text was found to extract key points from.")
+        }
+        if (!config.isConfigured) {
+            return AiOutcome.ShowReply(localKeyPoints(pageTitle, cleanText))
+        }
+        val prompt = buildString {
+            appendLine("Task: Extract 4 to 6 key points from the webpage below as a short bullet list.")
             appendLine("Return ONLY valid JSON: {\"version\":1,\"action\":\"reply\",\"reply\":\"...\"}")
             appendLine("Page title: ${pageTitle.orEmpty().take(160)}")
             appendLine("Page URL: ${pageUrl.orEmpty().take(300)}")
@@ -167,6 +193,22 @@ class AiOrchestrator(
             val body = if (sentences.isNotEmpty()) sentences.joinToString(" ") else cleanText.take(320)
             val header = pageTitle?.takeIf(String::isNotBlank)?.let { "$it — " }.orEmpty()
             return "$header$body\n\n(Local preview — add an OpenRouter API key in Settings for full AI summaries.)"
+        }
+
+        fun localKeyPoints(pageTitle: String?, cleanText: String): String {
+            val sentences = cleanText
+                .replace(Regex("""\s+"""), " ")
+                .split(Regex("""(?<=[.!?])\s+"""))
+                .map(String::trim)
+                .filter { it.length >= 25 }
+                .take(5)
+            val body = if (sentences.isNotEmpty()) {
+                sentences.joinToString("\n") { "• $it" }
+            } else {
+                "• ${cleanText.take(280)}"
+            }
+            val header = pageTitle?.takeIf(String::isNotBlank)?.let { "$it\n\n" }.orEmpty()
+            return "$header$body\n\n(Local preview — add an OpenRouter API key in Settings for full AI key points.)"
         }
     }
 }
