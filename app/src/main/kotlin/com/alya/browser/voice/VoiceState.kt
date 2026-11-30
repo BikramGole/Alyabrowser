@@ -1,5 +1,11 @@
 package com.alya.browser.voice
 
+enum class SpeechSpeed(val rate: Float, val label: String) {
+    SLOW(rate = 0.8f, label = "Slow"),
+    MEDIUM(rate = 1.0f, label = "Medium"),
+    FAST(rate = 1.35f, label = "Fast"),
+}
+
 enum class VoicePhase {
     IDLE,
     REQUESTING_PERMISSION,
@@ -13,12 +19,18 @@ data class VoiceUiState(
     val phase: VoicePhase = VoicePhase.IDLE,
     val statusText: String = "Ready when you are",
     val ttsEnabled: Boolean = true,
+    val speechSpeed: SpeechSpeed = SpeechSpeed.MEDIUM,
+    val isSpeechPaused: Boolean = false,
+    val speechProgress: Float = 0f,
 ) {
     val isListening: Boolean
         get() = phase == VoicePhase.LISTENING || phase == VoicePhase.PROCESSING
 
     val isSpeaking: Boolean
         get() = phase == VoicePhase.SPEAKING
+
+    val hasActiveSpeech: Boolean
+        get() = isSpeaking || isSpeechPaused
 }
 
 /**
@@ -51,6 +63,8 @@ class VoiceStateMachine(
     fun onRecognitionStarting() {
         state = state.copy(
             phase = VoicePhase.LISTENING,
+            isSpeechPaused = false,
+            speechProgress = 0f,
             statusText = "Starting voice input…",
         )
     }
@@ -91,31 +105,65 @@ class VoiceStateMachine(
         )
     }
 
-    fun onSpeakingStarted(summary: String) {
+    fun onSpeakingStarted(summary: String, resetProgress: Boolean = true) {
         if (!state.ttsEnabled) return
         state = state.copy(
             phase = VoicePhase.SPEAKING,
+            isSpeechPaused = false,
+            speechProgress = if (resetProgress) 0f else state.speechProgress,
             statusText = summary,
         )
     }
 
-    fun onSpeakingFinished() {
+    fun onSpeechProgress(progress: Float) {
+        if (state.phase == VoicePhase.SPEAKING) {
+            state = state.copy(speechProgress = progress.coerceIn(0f, 1f))
+        }
+    }
+
+    fun onSpeakingPaused() {
         if (state.phase == VoicePhase.SPEAKING) {
             state = state.copy(
                 phase = VoicePhase.IDLE,
+                isSpeechPaused = true,
+                statusText = "Playback paused",
+            )
+        }
+    }
+
+    fun onSpeakingFinished() {
+        if (state.phase == VoicePhase.SPEAKING || state.isSpeechPaused) {
+            state = state.copy(
+                phase = VoicePhase.IDLE,
+                isSpeechPaused = false,
+                speechProgress = 0f,
                 statusText = "Ready when you are",
             )
         }
     }
 
+    fun setSpeechSpeed(speed: SpeechSpeed) {
+        state = state.copy(speechSpeed = speed)
+    }
+
     fun setTtsEnabled(enabled: Boolean) {
         state = state.copy(ttsEnabled = enabled)
-        if (!enabled && state.phase == VoicePhase.SPEAKING) {
-            state = state.copy(phase = VoicePhase.IDLE, statusText = "Ready when you are")
+        if (!enabled && (state.phase == VoicePhase.SPEAKING || state.isSpeechPaused)) {
+            state = state.copy(
+                phase = VoicePhase.IDLE,
+                isSpeechPaused = false,
+                speechProgress = 0f,
+                statusText = "Ready when you are",
+            )
         }
     }
 
     fun reset() {
-        state = state.copy(phase = VoicePhase.IDLE, statusText = "Ready when you are")
+        state = state.copy(
+            phase = VoicePhase.IDLE,
+            isSpeechPaused = false,
+            speechProgress = 0f,
+            statusText = "Ready when you are",
+        )
     }
 }
