@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "skills": {
+    "compose-focus-navigation": {
+      "source": "chrisbanes/skills",
+      "commit": "47a65a24cd3c7859087cb26041bc43e91cb2cd67",
+      "sourceType": "github",
+      "skillPath": "skills/compose-focus-navigation/SKILL.md",
+      "computedHash": "31141e38ee9db34b03bae13ab9f24f54ae617002559b2ce5b150ef2a3433a681",
+      "installMode": "copy"
+    },
+    "compose-ui-testing-patterns": {
+      "source": "chrisbanes/skills",
+      "commit": "47a65a24cd3c7859087cb26041bc43e91cb2cd67",
+      "sourceType": "github",
+      "skillPath": "skills/compose-ui-testing-patterns/SKILL.md",
+      "computedHash": "d911498e40a69ad9eed2d16d53efba5ae6ccc73b972de6dc2bd181403cd1f998",
+      "installMode": "copy"
+    }
+  }
+}
