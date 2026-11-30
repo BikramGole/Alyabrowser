@@ -1,51 +1,51 @@
 # Development environment
 
-This records the environment observed on 2026-11-30. Recheck versions before choosing Android Gradle Plugin (AGP), Kotlin, and SDK targets; this repository does not yet contain an Android project or Gradle wrapper.
+Observed on 2026-11-30. Recheck tool versions when upgrading the Android toolchain.
 
 ## Host
 
 | Component | Observed |
 |---|---|
-| Distribution / kernel | Arch Linux (rolling), Linux 6.18.51-1-lts |
-| Architecture | x86_64 |
-| Java | OpenJDK 26.0.2.1 (`java` and `javac`) |
-| Git | 2.55.0 |
-| GitHub CLI | 2.100.0 |
+| Distribution / architecture | Arch Linux (rolling), x86_64 |
+| Java | OpenJDK 26.0.2.1 |
+| Gradle | Project Wrapper 9.4.1; first `assembleDebug` succeeded on Java 26 |
+| Android Gradle Plugin | 9.1.1 |
+| Kotlin / Compose compiler plugin | 2.2.10 |
+| Compose BOM | 2026.03.01 |
+| Git / GitHub CLI | Git 2.55.0 / `gh` 2.100.0 |
 | Android CLI | 1.1.16919734 at `~/.local/bin/android` |
 | OpenCode | 1.18.29 |
-| Node / npm / npx | Node 26.8.2 / npm 12.0.2 / npx 12.0.2 |
 
-The Android CLI binary came from Google's official Linux x86_64 download at `https://dl.google.com/android/cli/latest/linux_x86_64/android`. Its SHA-256 at install time was `2aabb936c5e67d580ba164a9ee6c01e5142db55e2cd567b5c57a25d92b1b84cf4`.
+The project compiles Java bytecode against Java 17 while Gradle runs on the installed Java 26. No separate JDK 17 toolchain or system Gradle is needed. The wrapper verifies the Gradle 9.4.1 distribution with the published SHA-256 checksum.
 
-The supplied official shell installer was inspected before installation. It downloads the same binary, moves it to `~/.local/bin`, edits a shell startup file if needed, and runs it. Because `~/.local/bin` was already on PATH, the binary was installed there directly without root or profile edits. Android CLI bootstrapped its embedded installation on first run and returned version 1.1.16919734.
+## Android SDK
 
-## Android build tools
+The Android CLI uses `~/Android/Sdk`. Installed packages:
 
-| Tool | Observed |
+| Package | Version |
 |---|---|
-| Android SDK | Android CLI selects `~/Android/Sdk`; only CLI metadata is present, no SDK packages are installed |
-| Android SDK Platform Tools / ADB | `android-tools` 37.0.0-5 is installed; `/usr/bin/adb` is available |
-| Gradle | No system `gradle` command and no project wrapper yet |
-| Kotlin compiler | No system `kotlinc`; Kotlin should be selected through the future project's Gradle plugin/toolchain |
-| Android emulator | No `emulator` or `avdmanager` command found |
-| Android Studio | No command found |
-| Waydroid | Installed; see device status below |
+| Android SDK Platform | 37.0 |
+| Android SDK Build Tools | 37.0.0 and 36.0.0 (AGP installed 36.0.0 during the first build) |
+| Android SDK Platform Tools | 37.0.3 |
 
-The CLI SDK path exists but contains no installed build packages. Do not install arbitrary API/build-tools versions before the project chooses its AGP and compile SDK. Use Gradle Wrapper for project builds; a system Gradle install is not required.
+The project compiles against API 37 and targets API 36, with minimum API 26. `local.properties` points Gradle at the local SDK and is ignored by Git. Other machines should set `ANDROID_HOME` or provide their own ignored `local.properties`.
+
+The first build emitted an SDK XML version warning because the installed command-line tooling reads an SDK metadata version newer than its own parser. Build and packaging still completed successfully. Revisit the command-line tools package if that warning becomes operationally significant.
+
+## Build verification
+
+`./gradlew --no-daemon --console=plain assembleDebug` completed successfully. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk` and build outputs are ignored by Git.
 
 ## Waydroid
 
-- `waydroid status`: session and container both `RUNNING`, vendor type `MAINLINE`, with an IP assigned.
-- Android release `13` (SDK `33`), physical display `1360x732`, and density `180` were queried through ADB.
-- Waydroid tools version is `1.6.3`. ADB now reports the Waydroid serial as `device`; it was `unauthorized` in the first check and became available during setup.
+- Waydroid 1.6.3, session and container running.
+- Android 13 / API 33, density 180, physical display 1360×732.
+- ADB serial `192.168.240.112:5555` reported `device` at the last check.
+- The debug APK installed and launched. `com.alya.browser/.MainActivity` was the resumed activity and the process was alive. A screenshot was captured to `/tmp/alya-smoke.png` and inspected; it showed the browser toolbar and loaded Google page.
+- This smoke check demonstrates one Waydroid window only. It does not establish physical tablet, microphone-service, or multi-window coverage.
 
-The target is currently available for checks; verify `adb devices -l` before each run because authorization can change. Do not treat the running container as physical-device coverage. See [Tooling](TOOLING.md) for commands and limitations.
+Check ADB authorization and device details again before using Waydroid. Commands and limitations are in [TOOLING.md](TOOLING.md).
 
-## Next setup decisions
+## Skills and agent setup
 
-1. Choose the app's AGP and Kotlin versions, then confirm the project's JDK requirement. The installed JDK 26 has not been validated against a project build.
-2. Install the matching Android SDK platform, build tools, and platform tools through Android CLI or official Android SDK tooling.
-3. Add a Gradle Wrapper and use it for all project builds.
-4. Authorize ADB for Waydroid or create a supported Android emulator before claiming device coverage.
-
-See [Development workflow](DEVELOPMENT_WORKFLOW.md), [Tooling](TOOLING.md), and [Skills inventory](SKILLS_INVENTORY.md).
+Review [SKILLS_INVENTORY.md](SKILLS_INVENTORY.md) for existing skills, relevant task mappings, and the mandatory personal one-file-one-commit workflow. Project-specific Android, browser, AI, voice, and Waydroid skills are under `.agents/skills/`.
