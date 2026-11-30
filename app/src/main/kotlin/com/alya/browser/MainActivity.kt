@@ -2,27 +2,34 @@ package com.alya.browser
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
+import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.alya.browser.ai.AiConfig
+import com.alya.browser.ai.AiOrchestrator
+import com.alya.browser.ai.AiOutcome
+import com.alya.browser.ai.OpenRouterClient
 import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.BrowserSessionHost
+import com.alya.browser.ui.AssistantEntry
 import com.alya.browser.ui.BrowserScreen
 import com.alya.browser.ui.theme.AlyaTheme
+import com.alya.browser.voice.VoiceController
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,93 +42,145 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@androidx.compose.runtime.Composable
+private const val PREFS_NAME = "alya_ai_settings"
+private const val KEY_API_KEY = "openrouter_api_key"
+private const val KEY_MODEL = "openrouter_model"
+
+@Composable
 private fun AlyaBrowser(activity: Activity) {
     val browser = remember(activity) { BrowserSessionHost(activity) }
-    var voiceStatus by remember { mutableStateOf("Ready when you are") }
-    var isListening by remember { mutableStateOf(false) }
-    val onRecognizedSpeech by rememberUpdatedState<(String) -> Unit> { phrase ->
-        isListening = false
-        voiceStatus = "Heard: $phrase"
-        when (val action = BrowserActionParser.parse(phrase)) {
-            is BrowserAction.Back -> browser.activeTabId.let(browser::goBack)
-            is BrowserAction.Forward -> browser.activeTabId.let(browser::goForward)
-            is BrowserAction.Reload -> browser.activeTabId.let(browser::reload)
+    val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
+    val scope = rememberCoroutineScope()
+
+    val prefs = remember(activity) {
+        activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    var aiConfig by remember {
+        mutableStateOf(
+            AiConfig(
+                apiKey = prefs.getString(KEY_API_KEY, "").orEmpty(),
+                model = prefs.getString(KEY_MODEL, AiConfig.DEFAULT_MODEL) ?: AiConfig.DEFAULT_MODEL,
+            ),
+        )
+    }
+    var assistantEntries by remember { mutableStateOf(listOf<AssistantEntry>()) }
+    var nextEntryId by remember { mutableLongStateOf(1L) }
+    var isAiBusy by remember { mutableStateOf(false) }
+
+    fun appendEntry(fromUser: Boolean, text: String) {
+        val id = nextEntryId++
+        assistantEntries = (assistantEntries + AssistantEntry(id, fromUser, text)).takeLast(40)
+    }
+
+    fun executeAction(action: BrowserAction) {
+        val tabId = browser.activeTabId
+        when (action) {
+            is BrowserAction.Back -> browser.goBack(tabId)
+            is BrowserAction.Forward -> browser.goForward(tabId)
+            is BrowserAction.Reload -> browser.reload(tabId)
             is BrowserAction.NewTab -> browser.openTab()
-            is BrowserAction.CloseTab -> browser.closeTab(browser.activeTabId)
-            is BrowserAction.Navigate -> browser.navigate(browser.activeTabId, action.destination)
+            is BrowserAction.CloseTab -> browser.closeTab(tabId)
+            is BrowserAction.Navigate -> browser.navigate(tabId, action.destination)
+            is BrowserAction.Scroll -> browser.scroll(tabId, action.direction, action.speed)
+            is BrowserAction.StartAutoScroll -> browser.startAutoScroll(action.speed)
+            is BrowserAction.StopAutoScroll -> browser.stopAutoScroll()
+            is BrowserAction.SummarizePage, is BrowserAction.TranslatePage -> Unit
         }
     }
-    val onRecognitionFailure by rememberUpdatedState<(String) -> Unit> { message ->
-        isListening = false
-        voiceStatus = message
+
+    lateinit var voiceController: VoiceController
+
+    fun handleNaturalCommand(rawInput: String, recordInAssistant: Boolean, speakOutcome: Boolean) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+        if (recordInAssistant) appendEntry(fromUser = true, text = trimmed)
+
+        val quickParsed = BrowserActionParser.parse(trimmed)
+        val needsPageContext = quickParsed is BrowserAction.SummarizePage ||
+            quickParsed is BrowserAction.TranslatePage ||
+            (quickParsed is BrowserAction.Navigate && aiConfig.isConfigured && trimmed.endsWith("?"))
+
+        if (!needsPageContext && quickParsed !is BrowserAction.Navigate) {
+            executeAction(quickParsed)
+            val feedback = when (quickParsed) {
+                is BrowserAction.StartAutoScroll -> "Auto-scroll started (${quickParsed.speed.label.lowercase()})."
+                is BrowserAction.StopAutoScroll -> "Auto-scroll stopped."
+                is BrowserAction.Scroll -> "Scrolling ${quickParsed.direction.name.lowercase()}."
+                is BrowserAction.Back -> "Going back."
+                is BrowserAction.Forward -> "Going forward."
+                is BrowserAction.Reload -> "Reloading."
+                is BrowserAction.NewTab -> "Opened a new tab."
+                is BrowserAction.CloseTab -> "Closed tab."
+                else -> ""
+            }
+            if (recordInAssistant && feedback.isNotEmpty()) appendEntry(fromUser = false, text = feedback)
+            if (speakOutcome && feedback.isNotEmpty()) voiceController.speak(feedback)
+            return
+        }
+
+        val tabId = browser.activeTabId
+        val tab = browser.activeTab
+        isAiBusy = true
+        browser.extractVisiblePageText(tabId) { pageText ->
+            scope.launch {
+                try {
+                    val outcome = orchestrator.handleCommand(
+                        input = trimmed,
+                        config = aiConfig,
+                        pageTitle = tab?.title,
+                        pageUrl = tab?.url,
+                        pageText = pageText,
+                    )
+                    when (outcome) {
+                        is AiOutcome.ExecuteAction -> {
+                            executeAction(outcome.action)
+                            if (recordInAssistant) appendEntry(fromUser = false, text = outcome.message)
+                            if (speakOutcome) voiceController.speak(outcome.message)
+                        }
+                        is AiOutcome.ShowReply -> {
+                            appendEntry(fromUser = false, text = outcome.message)
+                            if (speakOutcome) voiceController.speak(outcome.message)
+                        }
+                    }
+                } finally {
+                    isAiBusy = false
+                }
+            }
+        }
     }
-    val recognizer = remember(activity) {
-        if (SpeechRecognizer.isRecognitionAvailable(activity)) {
-            SpeechRecognizer.createSpeechRecognizer(activity)
-        } else {
-            null
+
+    voiceController = remember(activity) {
+        VoiceController(activity) { phrase ->
+            handleNaturalCommand(phrase, recordInAssistant = true, speakOutcome = true)
         }
     }
 
     DisposableEffect(browser) {
         onDispose { browser.destroy() }
     }
-    DisposableEffect(recognizer) {
-        if (recognizer != null) {
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    voiceStatus = "Listening… Speak now"
-                }
-
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() {
-                    voiceStatus = "Processing speech…"
-                }
-
-                override fun onError(error: Int) {
-                    onRecognitionFailure("Voice input ended. Tap the microphone to try again.")
-                }
-
-                override fun onResults(results: Bundle?) {
-                    val phrase = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                    if (phrase.isNullOrBlank()) onRecognitionFailure("No speech heard. Try again.")
-                    else onRecognizedSpeech(phrase)
-                }
-
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-        }
-        onDispose { recognizer?.destroy() }
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.destroy() }
     }
 
     val microphonePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) startRecognition(activity, recognizer, onRecognitionFailure) {
-            isListening = true
-            voiceStatus = "Starting voice input…"
+        if (granted) {
+            voiceController.startListening()
         } else {
-            voiceStatus = "Microphone permission is needed for voice input"
+            voiceController.onPermissionDenied()
         }
     }
 
     val startVoice = {
-        if (recognizer == null) {
-            voiceStatus = "No speech recognition service is available on this device"
+        if (!voiceController.isRecognitionAvailable) {
+            voiceController.startListening()
         } else if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+            PackageManager.PERMISSION_GRANTED
         ) {
-            startRecognition(activity, recognizer, onRecognitionFailure) {
-                isListening = true
-                voiceStatus = "Starting voice input…"
-            }
+            voiceController.startListening()
         } else {
+            voiceController.onPermissionRequested()
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -130,52 +189,50 @@ private fun AlyaBrowser(activity: Activity) {
         browser.activeTabId.let(browser::goBack)
     }
 
+    val voiceUi = voiceController.uiState
     BrowserScreen(
         browser = browser,
-        voiceStatus = voiceStatus,
-        isListening = isListening,
+        voiceStatus = voiceUi.statusText,
+        isListening = voiceUi.isListening,
+        isSpeaking = voiceUi.isSpeaking,
+        ttsEnabled = voiceUi.ttsEnabled,
+        assistantEntries = assistantEntries,
+        isAiBusy = isAiBusy,
+        aiConfig = aiConfig,
         onVoiceClick = {
-            if (isListening) {
-                recognizer?.cancel()
-                isListening = false
-                voiceStatus = "Voice input stopped"
+            if (voiceUi.isListening) {
+                voiceController.stopListening()
             } else {
                 startVoice()
             }
         },
+        onToggleTts = { voiceController.toggleTts() },
         onSubmit = { input ->
-            voiceStatus = "Ready when you are"
-            when (val action = BrowserActionParser.parse(input)) {
-                is BrowserAction.Back -> browser.activeTabId.let(browser::goBack)
-                is BrowserAction.Forward -> browser.activeTabId.let(browser::goForward)
-                is BrowserAction.Reload -> browser.activeTabId.let(browser::reload)
-                is BrowserAction.NewTab -> browser.openTab()
-                is BrowserAction.CloseTab -> browser.closeTab(browser.activeTabId)
-                is BrowserAction.Navigate -> browser.navigate(browser.activeTabId, action.destination)
+            voiceController.resetStatus()
+            val action = BrowserActionParser.parse(input)
+            if (action is BrowserAction.SummarizePage || action is BrowserAction.TranslatePage) {
+                handleNaturalCommand(input, recordInAssistant = true, speakOutcome = false)
+            } else {
+                executeAction(action)
             }
         },
+        onAssistantPrompt = { prompt ->
+            handleNaturalCommand(prompt, recordInAssistant = true, speakOutcome = voiceUi.ttsEnabled)
+        },
+        onSaveAiConfig = { updated ->
+            aiConfig = updated
+            prefs.edit()
+                .putString(KEY_API_KEY, updated.apiKey)
+                .putString(KEY_MODEL, updated.model.ifBlank { AiConfig.DEFAULT_MODEL })
+                .apply()
+            appendEntry(
+                fromUser = false,
+                text = if (updated.isConfigured) {
+                    "Saved OpenRouter settings (${updated.model.ifBlank { AiConfig.DEFAULT_MODEL }})."
+                } else {
+                    "Cleared OpenRouter API key. Local preview mode active."
+                },
+            )
+        },
     )
-}
-
-private fun startRecognition(
-    activity: Activity,
-    recognizer: SpeechRecognizer?,
-    onFailure: (String) -> Unit,
-    onStarted: () -> Unit,
-) {
-    if (recognizer == null) {
-        onFailure("No speech recognition service is available on this device")
-        return
-    }
-    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-    }
-    runCatching {
-        onStarted()
-        recognizer.startListening(intent)
-    }.onFailure {
-        onFailure("Could not start voice input on this device")
-    }
 }
