@@ -405,7 +405,7 @@ private fun Toolbar(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "ALYA",
+                    "ALYABROWSER",
                     color = AlyaAccent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
