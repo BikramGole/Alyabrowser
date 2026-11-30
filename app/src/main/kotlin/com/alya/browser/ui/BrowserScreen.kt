@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -22,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,25 +42,37 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
+import com.alya.browser.ai.AiConfig
 import com.alya.browser.browser.BrowserSessionHost
+import com.alya.browser.browser.ScrollDirection
+import com.alya.browser.browser.ScrollSpeed
+
+data class AssistantEntry(
+    val id: Long,
+    val fromUser: Boolean,
+    val text: String,
+)
 
 private val Ink = Color(0xFF111416)
 private val Panel = Color(0xFF1B2022)
 private val Elevated = Color(0xFF252B2D)
 private val Accent = Color(0xFFE7A37A)
+private val Secondary = Color(0xFF9AC5B6)
 private val Muted = Color(0xFF9BA4A4)
 private val TextPrimary = Color(0xFFF2F0EA)
 
@@ -69,8 +81,16 @@ fun BrowserScreen(
     browser: BrowserSessionHost,
     voiceStatus: String,
     isListening: Boolean,
+    isSpeaking: Boolean,
+    ttsEnabled: Boolean,
+    assistantEntries: List<AssistantEntry>,
+    isAiBusy: Boolean,
+    aiConfig: AiConfig,
     onVoiceClick: () -> Unit,
+    onToggleTts: () -> Unit,
     onSubmit: (String) -> Unit,
+    onAssistantPrompt: (String) -> Unit,
+    onSaveAiConfig: (AiConfig) -> Unit,
 ) {
     val activeTab = browser.activeTab
     val activeId = browser.activeTabId
@@ -78,6 +98,7 @@ fun BrowserScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var address by remember(activeId) { mutableStateOf(activeTab?.url.orEmpty()) }
     var isEditingAddress by remember(activeId) { mutableStateOf(false) }
+    var showAssistant by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab?.url, isEditingAddress) {
         if (!isEditingAddress) address = activeTab?.url.orEmpty()
@@ -113,6 +134,14 @@ fun BrowserScreen(
                         browser.reload(activeId)
                         true
                     }
+                    event.isCtrlPressed && event.isShiftPressed && event.key == Key.A -> {
+                        browser.toggleAutoScroll()
+                        true
+                    }
+                    event.isCtrlPressed && event.isShiftPressed && event.key == Key.S -> {
+                        showAssistant = !showAssistant
+                        true
+                    }
                     event.isAltPressed && event.key == Key.DirectionLeft -> {
                         browser.goBack(activeId)
                         true
@@ -126,6 +155,8 @@ fun BrowserScreen(
             },
     ) {
         val expanded = maxWidth >= 700.dp
+        val wideSidePane = maxWidth >= 840.dp
+
         Column(Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
@@ -147,7 +178,11 @@ fun BrowserScreen(
                         Spacer(Modifier.width(12.dp))
                         Text("A browser that listens.", color = Muted, fontSize = 12.sp)
                         Spacer(Modifier.weight(1f))
-                        Text("Ctrl L  Address", color = Muted, fontSize = 11.sp)
+                        Text(
+                            "Ctrl+L Address  •  Ctrl+Shift+A Auto-scroll  •  Ctrl+Shift+S AI",
+                            color = Muted,
+                            fontSize = 11.sp,
+                        )
                     }
                 }
 
@@ -235,24 +270,57 @@ fun BrowserScreen(
                         }
                     }
 
+                    if (expanded) {
+                        SmallButton(
+                            label = "↓",
+                            description = "Scroll down",
+                            onClick = { browser.scroll(activeId, ScrollDirection.DOWN) },
+                        )
+                        SmallButton(
+                            label = if (browser.isAutoScrolling) "Auto ■" else "Auto",
+                            description = if (browser.isAutoScrolling) "Stop auto-scroll" else "Start auto-scroll",
+                            selected = browser.isAutoScrolling,
+                            onClick = { browser.toggleAutoScroll() },
+                        )
+                    }
+
                     SmallButton(
                         label = if (isListening) "■" else "🎙",
                         description = if (isListening) "Stop voice input" else "Speak",
                         selected = isListening,
                         onClick = onVoiceClick,
                     )
+                    SmallButton(
+                        label = "AI",
+                        description = if (showAssistant) "Hide AI assistant" else "Show AI assistant",
+                        selected = showAssistant,
+                        onClick = { showAssistant = !showAssistant },
+                    )
                     if (expanded) {
                         SmallButton("Go", "Go to address", accent = true, onClick = submitAddress)
                     }
                 }
 
-                if (!expanded || voiceStatus != "Ready when you are") {
-                    Text(
-                        voiceStatus,
-                        color = if (isListening) Accent else Muted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
+                if (!expanded || voiceStatus != "Ready when you are" || browser.isAutoScrolling) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            voiceStatus,
+                            color = if (isListening || isSpeaking) Accent else Muted,
+                            fontSize = 11.sp,
+                        )
+                        if (browser.isAutoScrolling) {
+                            Text(
+                                "Auto-scroll: ${browser.autoScrollSpeed.label}",
+                                color = Secondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
                 if (activeTab?.loading == true) {
                     Box(
@@ -271,13 +339,305 @@ fun BrowserScreen(
                 }
             }
 
-            Box(Modifier.weight(1f).fillMaxWidth().background(Color.White)) {
-                key(activeId) {
-                    AndroidView(
-                        factory = { browser.webViewFor(activeId) },
-                        modifier = Modifier.fillMaxSize(),
-                        onRelease = { browser.detachWebView(activeId) },
+            if (wideSidePane) {
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Color.White)) {
+                        key(activeId) {
+                            AndroidView(
+                                factory = { browser.webViewFor(activeId) },
+                                modifier = Modifier.fillMaxSize(),
+                                onRelease = { browser.detachWebView(activeId) },
+                            )
+                        }
+                    }
+                    if (showAssistant) {
+                        AssistantPane(
+                            modifier = Modifier.width(340.dp).fillMaxHeight(),
+                            entries = assistantEntries,
+                            isBusy = isAiBusy,
+                            ttsEnabled = ttsEnabled,
+                            isAutoScrolling = browser.isAutoScrolling,
+                            autoScrollSpeed = browser.autoScrollSpeed,
+                            aiConfig = aiConfig,
+                            onToggleTts = onToggleTts,
+                            onScrollSpeedChange = { speed -> browser.startAutoScroll(speed) },
+                            onToggleAutoScroll = { browser.toggleAutoScroll() },
+                            onPrompt = onAssistantPrompt,
+                            onSaveConfig = onSaveAiConfig,
+                            onClose = { showAssistant = false },
+                        )
+                    }
+                }
+            } else {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.fillMaxSize().background(Color.White)) {
+                        key(activeId) {
+                            AndroidView(
+                                factory = { browser.webViewFor(activeId) },
+                                modifier = Modifier.fillMaxSize(),
+                                onRelease = { browser.detachWebView(activeId) },
+                            )
+                        }
+                    }
+                    if (showAssistant) {
+                        AssistantPane(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.68f),
+                            entries = assistantEntries,
+                            isBusy = isAiBusy,
+                            ttsEnabled = ttsEnabled,
+                            isAutoScrolling = browser.isAutoScrolling,
+                            autoScrollSpeed = browser.autoScrollSpeed,
+                            aiConfig = aiConfig,
+                            onToggleTts = onToggleTts,
+                            onScrollSpeedChange = { speed -> browser.startAutoScroll(speed) },
+                            onToggleAutoScroll = { browser.toggleAutoScroll() },
+                            onPrompt = onAssistantPrompt,
+                            onSaveConfig = onSaveAiConfig,
+                            onClose = { showAssistant = false },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantPane(
+    modifier: Modifier,
+    entries: List<AssistantEntry>,
+    isBusy: Boolean,
+    ttsEnabled: Boolean,
+    isAutoScrolling: Boolean,
+    autoScrollSpeed: ScrollSpeed,
+    aiConfig: AiConfig,
+    onToggleTts: () -> Unit,
+    onScrollSpeedChange: (ScrollSpeed) -> Unit,
+    onToggleAutoScroll: () -> Unit,
+    onPrompt: (String) -> Unit,
+    onSaveConfig: (AiConfig) -> Unit,
+    onClose: () -> Unit,
+) {
+    var promptText by remember { mutableStateOf("") }
+    var showSettings by remember { mutableStateOf(false) }
+    var apiKeyInput by remember(aiConfig.apiKey) { mutableStateOf(aiConfig.apiKey) }
+    var modelInput by remember(aiConfig.model) { mutableStateOf(aiConfig.model) }
+
+    Column(
+        modifier = modifier
+            .background(Panel)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "ALYA ASSISTANT",
+                color = Accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            SmallButton(
+                label = if (ttsEnabled) "TTS On" else "TTS Off",
+                description = "Toggle spoken responses",
+                selected = ttsEnabled,
+                onClick = onToggleTts,
+            )
+            SmallButton(
+                label = "⚙",
+                description = "AI settings",
+                selected = showSettings,
+                onClick = { showSettings = !showSettings },
+            )
+            SmallButton(label = "×", description = "Close assistant", onClick = onClose)
+        }
+
+        if (showSettings) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Elevated)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("OpenRouter Configuration", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Stored locally on this device only. Leave blank to use local command & preview mode.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Ink)
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                ) {
+                    BasicTextField(
+                        value = apiKeyInput,
+                        onValueChange = { apiKeyInput = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
+                        decorationBox = { inner ->
+                            if (apiKeyInput.isEmpty()) {
+                                Text("OpenRouter API Key (sk-or-...)", color = Muted, fontSize = 12.sp)
+                            }
+                            inner()
+                        },
                     )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Ink)
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                ) {
+                    BasicTextField(
+                        value = modelInput,
+                        onValueChange = { modelInput = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
+                        decorationBox = { inner ->
+                            if (modelInput.isEmpty()) {
+                                Text(AiConfig.DEFAULT_MODEL, color = Muted, fontSize = 12.sp)
+                            }
+                            inner()
+                        },
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    SmallButton("Save", "Save AI settings", accent = true) {
+                        onSaveConfig(AiConfig(apiKey = apiKeyInput.trim(), model = modelInput.trim()))
+                        showSettings = false
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SmallButton("Summarize", "Summarize this webpage") {
+                onPrompt("Summarize this webpage")
+            }
+            SmallButton("Nepali", "Translate this page into Nepali") {
+                onPrompt("Translate this page into Nepali")
+            }
+            SmallButton(
+                label = if (isAutoScrolling) "Stop" else "Auto",
+                description = "Toggle auto-scroll",
+                selected = isAutoScrolling,
+                onClick = onToggleAutoScroll,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Speed:", color = Muted, fontSize = 11.sp)
+            ScrollSpeed.entries.forEach { speed ->
+                SmallButton(
+                    label = speed.label,
+                    description = "Auto-scroll ${speed.label}",
+                    selected = autoScrollSpeed == speed && isAutoScrolling,
+                    onClick = { onScrollSpeedChange(speed) },
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Ink)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (entries.isEmpty()) {
+                item {
+                    Text(
+                        "Try: \"Summarize this webpage\", \"Translate this page into Nepali\", \"Turn on auto-scroll\", or \"Open GitHub\".",
+                        color = Muted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            items(entries, key = { it.id }) { entry ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (entry.fromUser) Elevated else Color(0xFF202A29))
+                        .padding(10.dp),
+                ) {
+                    Text(
+                        if (entry.fromUser) "You" else "Alya",
+                        color = if (entry.fromUser) Accent else Secondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(entry.text, color = TextPrimary, fontSize = 13.sp)
+                }
+            }
+            if (isBusy) {
+                item {
+                    Text("Alya is thinking…", color = Accent, fontSize = 12.sp)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Elevated)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = promptText,
+                onValueChange = { promptText = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    val trimmed = promptText.trim()
+                    if (trimmed.isNotEmpty()) {
+                        promptText = ""
+                        onPrompt(trimmed)
+                    }
+                }),
+                decorationBox = { inner ->
+                    Box {
+                        if (promptText.isEmpty()) {
+                            Text("Ask Alya or run a command…", color = Muted, fontSize = 12.sp)
+                        }
+                        inner()
+                    }
+                },
+            )
+            SmallButton("Send", "Send to Alya", accent = true) {
+                val trimmed = promptText.trim()
+                if (trimmed.isNotEmpty()) {
+                    promptText = ""
+                    onPrompt(trimmed)
                 }
             }
         }
