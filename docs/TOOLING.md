@@ -1,51 +1,50 @@
 # Android tooling reference
 
-## Android CLI
+## Android CLI and SDK
 
-The official Android CLI is installed at `~/.local/bin/android` and runs as version `1.1.16919734`. It detects the SDK root at `~/Android/Sdk`, currently with no installed SDK packages.
-
-Useful discovery commands (`android skills list` without `--project` shows available skills; with the project and agent flags it shows installed project skills):
+The official Android CLI is installed at `~/.local/bin/android` (version `1.1.16919734`). It uses `~/Android/Sdk` and can inspect/operate on connected Android devices.
 
 ```sh
 android --version
 android info
-android sdk list
-android skills list --project=. --agent=codex
-android skills list
+android sdk list 'platforms/android-37.0'
+android sdk list 'build-tools/37.0.0'
+android sdk list 'platform-tools'
 android emulator list
 ```
 
-For SDK setup, choose versions from the project's AGP/compile SDK decisions, then use `android sdk` or the official SDK tooling. Do not install everything or select a platform version by guesswork. Android CLI collects basic command/option usage metrics by default; `--no-metrics` disables collection.
+The repository has a pinned Gradle Wrapper. Build with `./gradlew assembleDebug`; do not depend on a global Gradle installation. SDK packages can be installed with the official CLI, for example `android sdk install platforms/android-37.0 build-tools/37.0.0 platform-tools`.
 
-Official references: [Android CLI overview](https://developer.android.com/tools/agents/android-cli), [CLI command reference](https://developer.android.com/tools/agents/android-cli/reference), [Android CLI installation](https://developer.android.com/tools/agents/android-cli#install-android-cli).
+Official references: [Android CLI overview](https://developer.android.com/tools/agents/android-cli), [CLI command reference](https://developer.android.com/tools/agents/android-cli/reference), and [SDK package commands](https://developer.android.com/tools/agents/android-cli/commands/sdk).
 
 ## Java, Kotlin, and Gradle
 
-- OpenJDK 26.0.2.1 is available. Confirm the selected AGP's JDK range before relying on this version.
-- No global Gradle or Kotlin compiler is installed. Add and commit a Gradle Wrapper as part of the Android project; keep Kotlin compiler/plugin versions in the build configuration.
-- No project build can be run until the Android app and wrapper exist.
+- Gradle Wrapper: 9.4.1; AGP: 9.1.1; Kotlin and Compose compiler plugin: 2.2.10.
+- Gradle runs on the installed JDK 26. Java source/target compatibility is 17.
+- The debug artifact is `app/build/outputs/apk/debug/app-debug.apk`.
+- The Wrapper distribution checksum is pinned in `gradle/wrapper/gradle-wrapper.properties`.
 
-## ADB and Waydroid
+## Waydroid and ADB
 
-Waydroid is installed and running. ADB currently reports it as `device`; it was `unauthorized` at the first check, so recheck authorization before each run.
-
-Read-only checks:
+Before every device run, confirm the ADB state is `device` and record the selected target:
 
 ```sh
 waydroid status
 adb devices -l
 waydroid prop get ro.build.version.release
 waydroid prop get ro.sf.lcd_density
+adb -s <serial> shell wm size
+adb -s <serial> shell wm density
 ```
 
-Current Android release is 13 (SDK 33), physical display size is `1360x732`, and density is 180. These values were queried through ADB after the device became authorized. Do not infer Android dimensions from the host monitor or assume a running container is accessible.
+Install and launch the debug APK using the Android CLI:
 
-## Git and GitHub
+```sh
+android run --device <serial> app/build/outputs/apk/debug/app-debug.apk
+```
 
-- Git 2.55.0 and GitHub CLI 2.100.0 are available.
-- The repository's `main` branch tracks `origin/main`. Read the personal one-file-one-commit skill for staging, commits, and push decisions.
-- Never place credentials from local OpenCode or CLI configuration in Alya files or command output.
+The verified Waydroid target is Android 13/API 33, 1360×732 at density 180. It is useful for first-pass layout and WebView checks, but it does not replace a physical tablet or verify microphone hardware/service behavior. Store captures and logs outside the repository unless explicitly reviewed as fixtures.
 
-## OpenCode and plugin notes
+## Git
 
-OpenCode 1.18.29 is installed with the `goal-opencode` and `opencode-wakatime` plugins configured, plus GitHub and Vercel MCP entries. The OpenCode config contains an inline credential-bearing Authorization header. Its value is intentionally omitted from all project docs; rotate that credential and move future credentials to a secret store or supported environment reference. No project-level OpenCode configuration is needed for Alya at this stage.
+Git 2.55.0 and GitHub CLI 2.100.0 are installed. The personal one-file-one-commit skill is mandatory: read its full current instructions before repository changes, stage one explicit path, inspect the staged diff, commit per file, and push safely to the current task branch when appropriate. Never print or copy credentials from local CLI configuration into project files.
