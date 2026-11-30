@@ -10,7 +10,9 @@
 
     <application
         android:allowBackup="false"
-        android:label="Alya"
+        android:icon="@mipmap/ic_launcher"
+        android:label="AlyaBrowser"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Alya"
         android:usesCleartextTraffic="true">
