@@ -19,7 +19,7 @@ class BrowserActionParserTest {
         val search = BrowserActionParser.parse("Hey Alya, search for Python tutorials.")
         assertTrue(search is BrowserAction.Navigate)
         assertEquals(
-            "https://www.google.com/search?q=Python+tutorials",
+            "https://duckduckgo.com/?q=Python+tutorials",
             (search as BrowserAction.Navigate).destination,
         )
 
@@ -69,8 +69,20 @@ class BrowserActionParserTest {
             BrowserActionParser.parse("Summarize this webpage."),
         )
         assertEquals(
+            BrowserAction.ExtractKeyPoints,
+            BrowserActionParser.parse("Extract the key points from this page."),
+        )
+        assertEquals(
             BrowserAction.TranslatePage("Nepali"),
             BrowserActionParser.parse("Translate this page into Nepali."),
+        )
+    }
+
+    @Test
+    fun usesDuckDuckGoForUnknownQueries() {
+        assertEquals(
+            BrowserAction.Navigate("https://duckduckgo.com/?q=android+browser"),
+            BrowserActionParser.parse("android browser"),
         )
     }
 }
