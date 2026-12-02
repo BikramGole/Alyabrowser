@@ -2,7 +2,6 @@ package com.alya.browser.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -79,12 +78,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Summarize
-import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,6 +109,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -126,6 +124,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -139,10 +138,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.alya.browser.R
 import com.alya.browser.ai.AiConfig
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowserTab
 import com.alya.browser.browser.ScrollSpeed
+import com.alya.browser.browser.SearchEngine
 import com.alya.browser.ui.theme.AlyaAccent
 import com.alya.browser.ui.theme.AlyaAccentSoft
 import com.alya.browser.ui.theme.AlyaBorder
@@ -177,6 +178,8 @@ fun BrowserScreen(
     browser: BrowserSessionHost,
     paletteId: AlyaPaletteId,
     onPaletteChange: (AlyaPaletteId) -> Unit,
+    searchEngine: SearchEngine,
+    onSearchEngineChange: (SearchEngine) -> Unit,
     voiceStatus: String,
     isListening: Boolean,
     isSpeaking: Boolean,
@@ -203,7 +206,6 @@ fun BrowserScreen(
     var address by rememberSaveable(activeId) { mutableStateOf(activeTab?.url.orEmpty()) }
     var isEditingAddress by remember(activeId) { mutableStateOf(false) }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
-    var showTabs by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val isHome = activeTab?.url.isNullOrBlank()
 
@@ -246,7 +248,6 @@ fun BrowserScreen(
                         true
                     }
                     event.isCtrlPressed && event.isShiftPressed && event.key == Key.S -> {
-                        showTabs = false
                         showAssistant = !showAssistant
                         true
                     }
@@ -266,14 +267,11 @@ fun BrowserScreen(
                 }
             },
     ) {
-        val persistentTabs = maxWidth >= 1200.dp
         val sideAssistant = maxWidth >= 840.dp
         val showForward = maxWidth >= 520.dp
-        val showTagline = maxWidth >= 640.dp
-        val tagline = "A browser that listens."
+        val compactTabs = maxWidth < 600.dp
 
         BackHandler(enabled = showSettings) { showSettings = false }
-        BackHandler(enabled = showTabs) { showTabs = false }
         BackHandler(enabled = showAssistant) { showAssistant = false }
 
         val assistantPane: @Composable (Modifier) -> Unit = { modifier ->
@@ -306,20 +304,16 @@ fun BrowserScreen(
         }
 
         Column(Modifier.fillMaxSize()) {
-            TopBar(
-                showTagline = showTagline,
-                tagline = tagline,
-                tabsCount = browser.tabs.size,
-                showTabsButton = !persistentTabs,
+            ChromeBar(
+                activeTitle = if (isHome) {
+                    "Alya"
+                } else {
+                    activeTab?.title?.takeIf(String::isNotBlank) ?: "New tab"
+                },
                 isSettingsOpen = showSettings,
                 isListening = isListening,
                 isSpeaking = isSpeaking,
-                onTabsClick = {
-                    showTabs = true
-                    if (!sideAssistant) showAssistant = false
-                },
                 onSettingsClick = {
-                    showTabs = false
                     showAssistant = false
                     showSettings = true
                 },
@@ -328,6 +322,7 @@ fun BrowserScreen(
             AddressToolbar(
                 activeTab = activeTab,
                 address = address,
+                searchEngine = searchEngine,
                 isEditing = isEditingAddress,
                 showForward = showForward,
                 isListening = isListening,
@@ -347,26 +342,25 @@ fun BrowserScreen(
                 },
                 onVoiceClick = onVoiceClick,
                 onAssistantClick = {
-                    showTabs = false
                     showAssistant = !showAssistant
                 },
             )
 
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (persistentTabs) {
-                    VerticalTabRail(
-                        tabs = browser.tabs,
-                        activeId = activeId,
-                        onSelect = browser::selectTab,
-                        onClose = browser::closeTab,
-                        onNewTab = { browser.openTab() },
-                    )
-                }
+                VerticalTabRail(
+                    tabs = browser.tabs,
+                    activeId = activeId,
+                    compact = compactTabs,
+                    onSelect = browser::selectTab,
+                    onClose = browser::closeTab,
+                    onNewTab = { browser.openTab() },
+                )
 
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     if (isHome) {
                         AlyaHomeScreen(
                             modifier = Modifier.fillMaxSize(),
+                            searchEngine = searchEngine,
                             onSearch = { query ->
                                 if (query.isNotBlank()) {
                                     isEditingAddress = false
@@ -375,10 +369,6 @@ fun BrowserScreen(
                                 }
                             },
                             onOpenUrl = { url -> browser.navigate(activeId, url) },
-                            onOpenAssistant = {
-                                showTabs = false
-                                showAssistant = true
-                            },
                         )
                     } else {
                         WebContent(browser, activeId, Modifier.fillMaxSize())
@@ -396,6 +386,11 @@ fun BrowserScreen(
                                 .widthIn(max = 520.dp),
                         )
                     }
+
+                    PageLoadingOverlayHost(
+                        tab = activeTab,
+                        visible = !isHome && activeTab?.loading == true && activeTab?.contentVisible == false,
+                    )
 
                     if (!sideAssistant) {
                         CompactAssistant(
@@ -444,49 +439,34 @@ fun BrowserScreen(
             }
         }
 
-        if (!persistentTabs) {
-            TabsOverlay(
-                visible = showTabs,
-                width = minOf(maxWidth * 0.88f, 340.dp),
-                tabs = browser.tabs,
-                activeId = activeId,
-                onSelect = browser::selectTab,
-                onClose = browser::closeTab,
-                onNewTab = { browser.openTab() },
-                onDismiss = { showTabs = false },
-            )
-        }
-
         SettingsOverlay(
             visible = showSettings,
             paletteId = paletteId,
             onPaletteChange = onPaletteChange,
+            searchEngine = searchEngine,
+            onSearchEngineChange = onSearchEngineChange,
             onDismiss = { showSettings = false },
         )
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  Top application bar
+//  Chrome bar and tabs
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun TopBar(
-    showTagline: Boolean,
-    tagline: String,
-    tabsCount: Int,
-    showTabsButton: Boolean,
+private fun ChromeBar(
+    activeTitle: String,
     isSettingsOpen: Boolean,
     isListening: Boolean,
     isSpeaking: Boolean,
-    onTabsClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
     val border = AlyaBorder
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(46.dp)
             .background(AlyaPanel)
             .drawBehind {
                 drawLine(
@@ -496,105 +476,215 @@ private fun TopBar(
                     strokeWidth = 1f,
                 )
             }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LogoMark()
+        AppLogo(size = 26.dp, cornerRadius = 8.dp)
         Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "AlyaBrowser",
-                color = AlyaTextPrime,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.1.sp,
-                maxLines = 1,
-            )
-            if (showTagline) {
-                Text(
-                    text = tagline,
-                    color = AlyaMuted,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        Text(
+            text = activeTitle,
+            color = AlyaMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
 
-        if (isListening) {
-            StatusPill(text = "Listening", color = AlyaDanger)
+        if (isListening || isSpeaking) {
             Spacer(Modifier.width(6.dp))
-        } else if (isSpeaking) {
-            StatusPill(text = "Speaking", color = AlyaTeal)
-            Spacer(Modifier.width(6.dp))
+            PulsingDot(color = if (isListening) AlyaDanger else AlyaTeal)
         }
 
-        if (showTabsButton) {
-            TabsButton(count = tabsCount, onClick = onTabsClick)
-            Spacer(Modifier.width(4.dp))
-        }
-
+        Spacer(Modifier.width(4.dp))
         IconAction(
             description = "Settings",
-            size = 40.dp,
+            size = 36.dp,
             selected = isSettingsOpen,
             tint = if (isSettingsOpen) AlyaAccent else AlyaMuted,
             onClick = onSettingsClick,
         ) {
-            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(19.dp))
         }
     }
 }
 
 @Composable
-private fun LogoMark() {
-    Box(
+private fun VerticalTabRail(
+    tabs: List<BrowserTab>,
+    activeId: Long,
+    compact: Boolean,
+    onSelect: (Long) -> Unit,
+    onClose: (Long) -> Unit,
+    onNewTab: () -> Unit,
+) {
+    val border = AlyaBorder
+    val listState = rememberLazyListState()
+    val activeIndex = tabs.indexOfFirst { it.id == activeId }
+
+    LaunchedEffect(activeId, tabs.size) {
+        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
+    }
+
+    Column(
         modifier = Modifier
-            .size(28.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(AlyaAccent),
-        contentAlignment = Alignment.Center,
+            .width(if (compact) 56.dp else 64.dp)
+            .fillMaxHeight()
+            .background(AlyaPanel)
+            .drawBehind {
+                drawLine(
+                    color = border,
+                    start = Offset(size.width, 0f),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = 1f,
+                )
+            }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = "A",
-            color = AlyaInk,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.ExtraBold,
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            items(tabs, key = { it.id }) { tab ->
+                RailTabButton(
+                    tab = tab,
+                    selected = tab.id == activeId,
+                    compact = compact,
+                    onSelect = { onSelect(tab.id) },
+                    onClose = { onClose(tab.id) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            onClick = onNewTab,
+            color = AlyaElevated,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .size(40.dp)
+                .semantics { contentDescription = "New tab" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(19.dp), tint = AlyaAccent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailTabButton(
+    tab: BrowserTab,
+    selected: Boolean,
+    compact: Boolean,
+    onSelect: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val background by animateColorAsState(
+        targetValue = when {
+            selected -> AlyaElevated
+            hovered -> AlyaSurface2.copy(alpha = 0.6f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(160),
+        label = "railTabBackground",
+    )
+    val title = tab.title.ifBlank { "New tab" }
+    val buttonSize = if (compact) 40.dp else 44.dp
+
+    Box(modifier = Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(12.dp))
+                .background(background)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onSelect,
+                )
+                .semantics {
+                    contentDescription = if (selected) {
+                        "Current tab: $title"
+                    } else {
+                        "Switch to $title"
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(3.dp)
+                        .height(18.dp)
+                        .clip(CircleShape)
+                        .background(AlyaAccent),
+                )
+            }
+            TabFavicon(
+                tab = tab,
+                selected = selected,
+                size = if (compact) 22.dp else 26.dp,
+            )
+        }
+
+        if (selected || hovered) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(AlyaPanel)
+                    .border(1.dp, AlyaBorder, CircleShape)
+                    .clickable(onClick = onClose)
+                    .semantics { contentDescription = "Close $title" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, null, Modifier.size(12.dp), tint = AlyaMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabFavicon(tab: BrowserTab, selected: Boolean, size: Dp) {
+    if (tab.url.isBlank()) {
+        AppLogo(
+            size = size,
+            cornerRadius = size * 0.22f,
+            imageRes = R.drawable.newtab,
         )
+        return
     }
-}
 
-@Composable
-private fun StatusPill(text: String, color: Color) {
-    Surface(color = color.copy(alpha = 0.14f), shape = CircleShape) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            PulsingDot(color = color)
-            Text(text, color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
+    val bitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
+    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+        when {
+            tab.loading -> CircularProgressIndicator(
+                modifier = Modifier.size(size * 0.78f),
+                strokeWidth = 1.5.dp,
+                color = if (selected) AlyaAccent else AlyaMuted,
+            )
 
-@Composable
-private fun TabsButton(count: Int, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        color = AlyaElevated,
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier
-            .height(36.dp)
-            .semantics { contentDescription = "Open tabs, $count open" },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(Icons.Rounded.Tab, null, Modifier.size(17.dp), tint = AlyaMuted)
-            Text("$count", color = AlyaTextPrime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            bitmap != null -> Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding(1.dp),
+                contentScale = ContentScale.Fit,
+            )
+
+            else -> Icon(
+                Icons.Rounded.Public,
+                contentDescription = null,
+                modifier = Modifier.size(size * 0.9f),
+                tint = if (selected) AlyaMuted else AlyaMuted.copy(alpha = 0.7f),
+            )
         }
     }
 }
@@ -607,6 +697,7 @@ private fun TabsButton(count: Int, onClick: () -> Unit) {
 private fun AddressToolbar(
     activeTab: BrowserTab?,
     address: String,
+    searchEngine: SearchEngine,
     isEditing: Boolean,
     showForward: Boolean,
     isListening: Boolean,
@@ -663,6 +754,7 @@ private fun AddressToolbar(
         AddressField(
             modifier = Modifier.weight(1f),
             address = address,
+            searchEngine = searchEngine,
             title = activeTab?.title.orEmpty(),
             url = activeTab?.url.orEmpty(),
             isLoading = activeTab?.loading == true,
@@ -720,6 +812,7 @@ private fun AddressToolbar(
 private fun AddressField(
     modifier: Modifier,
     address: String,
+    searchEngine: SearchEngine,
     title: String,
     url: String,
     isLoading: Boolean,
@@ -793,7 +886,12 @@ private fun AddressField(
                             color = AlyaAccent,
                         )
                         hasError -> Icon(Icons.Rounded.WarningAmber, null, Modifier.size(16.dp), tint = AlyaDanger)
-                        url.isBlank() -> Icon(Icons.Rounded.Search, null, Modifier.size(16.dp), tint = AlyaMuted)
+                        url.isBlank() -> Image(
+                            painter = painterResource(searchEngine.iconRes),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            contentScale = ContentScale.Fit,
+                        )
                         secure -> Icon(Icons.Rounded.Lock, null, Modifier.size(15.dp), tint = AlyaSuccess)
                         else -> Icon(Icons.Rounded.Public, null, Modifier.size(15.dp), tint = AlyaMuted)
                     }
@@ -892,7 +990,7 @@ private fun AddressField(
                     Box {
                         if (address.isEmpty()) {
                             Text(
-                                "Search with DuckDuckGo or enter an address",
+                                "Search ${searchEngine.label} or enter address",
                                 color = AlyaMuted.copy(alpha = 0.75f),
                                 fontSize = 12.5.sp,
                                 maxLines = 1,
@@ -958,6 +1056,109 @@ private fun WebContent(browser: BrowserSessionHost, activeId: Long, modifier: Mo
 }
 
 @Composable
+private fun PageLoadingOverlayHost(tab: BrowserTab?, visible: Boolean) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(120)),
+        exit = fadeOut(tween(220)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        PageLoadingOverlay(tab = tab, modifier = Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun PageLoadingOverlay(tab: BrowserTab?, modifier: Modifier = Modifier) {
+    val host = remember(tab?.url) {
+        runCatching { java.net.URI(tab?.url.orEmpty()).host }.getOrNull().orEmpty()
+    }
+    val progress = (tab?.progress ?: 0).coerceIn(0, 100)
+    val progressFraction = (progress / 100f).coerceIn(0.02f, 1f)
+    val favicon = remember(tab?.favicon) { tab?.favicon?.asImageBitmap() }
+
+    Box(
+        modifier = modifier
+            .background(AlyaInk)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color(0xFF2B1F3A).copy(alpha = 0.55f),
+                    0.6f to AlyaInk,
+                    1f to AlyaInk,
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(AlyaElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (favicon != null) {
+                    Image(
+                        bitmap = favicon,
+                        contentDescription = null,
+                        modifier = Modifier.size(30.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.Public,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = AlyaMuted,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = host.ifBlank { "Opening page" },
+                color = AlyaTextPrime,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 280.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    strokeWidth = 2.dp,
+                    color = AlyaAccent,
+                )
+                Text(
+                    text = if (progress in 1..99) "Loading $progress%" else "Loading",
+                    color = AlyaMuted,
+                    fontSize = 11.sp,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(
+                modifier = Modifier
+                    .width(180.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(AlyaBorder.copy(alpha = 0.7f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progressFraction)
+                        .clip(CircleShape)
+                        .background(AlyaAccent),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PageErrorCard(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         color = AlyaElevated,
@@ -997,385 +1198,6 @@ private fun PageErrorCard(message: String, onRetry: () -> Unit, modifier: Modifi
                 )
             }
         }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Vertical tabs
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun TabsOverlay(
-    visible: Boolean,
-    width: Dp,
-    tabs: List<BrowserTab>,
-    activeId: Long,
-    onSelect: (Long) -> Unit,
-    onClose: (Long) -> Unit,
-    onNewTab: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(140)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = visible,
-            enter = slideInHorizontally(
-                initialOffsetX = { -it },
-                animationSpec = tween(300, easing = FastOutSlowInEasing),
-            ) + fadeIn(tween(200)),
-            exit = slideOutHorizontally(
-                targetOffsetX = { -it },
-                animationSpec = tween(220, easing = FastOutLinearInEasing),
-            ) + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.CenterStart),
-        ) {
-            TabsPanel(
-                tabs = tabs,
-                activeId = activeId,
-                onSelect = onSelect,
-                onClose = onClose,
-                onNewTab = onNewTab,
-                onDismiss = onDismiss,
-                modifier = Modifier
-                    .width(width)
-                    .fillMaxHeight(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun TabsPanel(
-    tabs: List<BrowserTab>,
-    activeId: Long,
-    onSelect: (Long) -> Unit,
-    onClose: (Long) -> Unit,
-    onNewTab: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp))
-            .background(AlyaPanel)
-            .border(
-                width = 1.dp,
-                color = AlyaBorder,
-                shape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
-            )
-            .padding(top = 12.dp, bottom = 10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Tabs", color = AlyaTextPrime, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(8.dp))
-            CountBadge(tabs.size)
-            Spacer(Modifier.weight(1f))
-            IconAction(
-                description = "New tab",
-                size = 34.dp,
-                tint = AlyaAccent,
-                onClick = onNewTab,
-            ) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(2.dp))
-            IconAction(
-                description = "Close tabs panel",
-                size = 34.dp,
-                onClick = onDismiss,
-            ) {
-                Icon(Icons.Rounded.Close, null, Modifier.size(18.dp), tint = AlyaMuted)
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider(color = AlyaBorder.copy(alpha = 0.6f))
-
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            items(tabs, key = { it.id }) { tab ->
-                TabRowItem(
-                    tab = tab,
-                    selected = tab.id == activeId,
-                    onSelect = { onSelect(tab.id) },
-                    onClose = { onClose(tab.id) },
-                )
-            }
-        }
-
-        NewTabButton(
-            onClick = onNewTab,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-        )
-    }
-}
-
-@Composable
-private fun VerticalTabRail(
-    tabs: List<BrowserTab>,
-    activeId: Long,
-    onSelect: (Long) -> Unit,
-    onClose: (Long) -> Unit,
-    onNewTab: () -> Unit,
-) {
-    val border = AlyaBorder
-    Column(
-        modifier = Modifier
-            .width(64.dp)
-            .fillMaxHeight()
-            .background(AlyaPanel)
-            .drawBehind {
-                drawLine(
-                    color = border,
-                    start = Offset(size.width, 0f),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = 1f,
-                )
-            }
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        CountBadge(tabs.size)
-        Spacer(Modifier.height(8.dp))
-
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            items(tabs, key = { it.id }) { tab ->
-                RailTabButton(
-                    tab = tab,
-                    selected = tab.id == activeId,
-                    onSelect = { onSelect(tab.id) },
-                    onClose = { onClose(tab.id) },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        IconAction(
-            description = "New tab",
-            size = 44.dp,
-            tint = AlyaAccent,
-            onClick = onNewTab,
-        ) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun RailTabButton(
-    tab: BrowserTab,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val background by animateColorAsState(
-        targetValue = if (selected) AlyaAccentSoft else Color.Transparent,
-        animationSpec = tween(160),
-        label = "railTabBackground",
-    )
-    Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
-                .background(background)
-                .clickable(onClick = onSelect)
-                .semantics {
-                    contentDescription = if (selected) {
-                        "Current tab: ${tab.title}"
-                    } else {
-                        "Switch to ${tab.title}"
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .width(3.dp)
-                        .height(18.dp)
-                        .clip(CircleShape)
-                        .background(AlyaAccent),
-                )
-            }
-            TabFavicon(tab = tab, selected = selected, size = 26.dp)
-        }
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(AlyaPanel)
-                    .border(1.dp, AlyaBorder, CircleShape)
-                    .clickable(onClick = onClose)
-                    .semantics { contentDescription = "Close ${tab.title}" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Close, null, Modifier.size(12.dp), tint = AlyaMuted)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TabFavicon(tab: BrowserTab, selected: Boolean, size: Dp) {
-    val bitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (selected) Color.Transparent else AlyaElevated),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            tab.loading -> CircularProgressIndicator(
-                modifier = Modifier.size(size * 0.55f),
-                strokeWidth = 2.dp,
-                color = if (selected) AlyaAccent else AlyaMuted,
-            )
-
-            bitmap != null -> Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize().padding(2.dp),
-                contentScale = ContentScale.Fit,
-            )
-
-            else -> Text(
-                text = initialFor(tab),
-                color = if (selected) AlyaAccent else AlyaMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TabRowItem(
-    tab: BrowserTab,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val background by animateColorAsState(
-        targetValue = if (selected) AlyaAccentSoft else Color.Transparent,
-        animationSpec = tween(180),
-        label = "tabBackground",
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(background)
-            .clickable(onClick = onSelect)
-            .padding(start = 6.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .width(3.dp)
-                .height(20.dp)
-                .clip(CircleShape)
-                .background(if (selected) AlyaAccent else Color.Transparent),
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (selected) AlyaAccentSoft else AlyaElevated),
-            contentAlignment = Alignment.Center,
-        ) {
-            TabFavicon(tab = tab, selected = selected, size = 28.dp)
-        }
-        Spacer(Modifier.width(9.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = tab.title.ifBlank { "New tab" },
-                color = if (selected) AlyaTextPrime else AlyaMuted,
-                fontSize = 12.5.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = hostOf(tab.url).ifBlank { "Start page" },
-                color = AlyaMuted.copy(alpha = 0.75f),
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconAction(
-            description = "Close ${tab.title}",
-            size = 30.dp,
-            onClick = onClose,
-        ) {
-            Icon(Icons.Rounded.Close, null, Modifier.size(14.dp), tint = AlyaMuted)
-        }
-    }
-}
-
-@Composable
-private fun NewTabButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        onClick = onClick,
-        color = AlyaElevated,
-        shape = RoundedCornerShape(11.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AlyaBorder),
-        modifier = modifier.height(40.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(16.dp), tint = AlyaAccent)
-            Spacer(Modifier.width(7.dp))
-            Text("New tab", color = AlyaTextPrime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun CountBadge(count: Int) {
-    Surface(color = AlyaAccentSoft, shape = CircleShape) {
-        Text(
-            text = "$count",
-            color = AlyaAccent,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-        )
     }
 }
 
@@ -2423,14 +2245,4 @@ private fun AlyaTextField(
             },
         )
     }
-}
-
-private fun hostOf(url: String): String = runCatching {
-    Uri.parse(url).host
-}.getOrNull()?.takeIf { it.isNotBlank() }.orEmpty()
-
-private fun initialFor(tab: BrowserTab): String {
-    if (tab.url.isBlank()) return "A"
-    val source = hostOf(tab.url).ifBlank { tab.title }.ifBlank { "•" }
-    return source.firstOrNull()?.uppercaseChar()?.toString() ?: "•"
 }
