@@ -29,10 +29,14 @@ data class BrowserTab(
     val canGoForward: Boolean = false,
     val lastError: String? = null,
     val favicon: Bitmap? = null,
+    val incognito: Boolean = false,
 )
 
 /** Owns independent WebView instances and their navigation state for each tab. */
-class BrowserSessionHost(context: Context) {
+class BrowserSessionHost(
+    context: Context,
+    private val onPageVisited: ((url: String, title: String) -> Unit)? = null,
+) {
     private val context = context
     private val webViews = mutableMapOf<Long, WebView>()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -67,10 +71,10 @@ class BrowserSessionHost(context: Context) {
     val activeTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == activeTabId }
 
-    fun openTab(): Long {
+    fun openTab(incognito: Boolean = false): Long {
         stopAutoScroll()
         val id = nextId++
-        tabs = tabs + BrowserTab(id)
+        tabs = tabs + BrowserTab(id, incognito = incognito)
         activeTabId = id
         return id
     }
@@ -274,6 +278,10 @@ class BrowserSessionHost(context: Context) {
                             canGoBack = view.canGoBack(),
                             canGoForward = view.canGoForward(),
                         )
+                    }
+                    val tab = tabs.firstOrNull { it.id == id } ?: return
+                    if (!tab.incognito && tab.lastError == null && tab.url.isNotBlank()) {
+                        onPageVisited?.invoke(tab.url, tab.title)
                     }
                 }
 
