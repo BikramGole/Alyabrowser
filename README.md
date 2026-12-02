@@ -15,7 +15,7 @@ Alya is an AI-powered, voice-controlled Android browser designed first for table
 - Push-to-talk speech input (`SpeechRecognizer`) with `"Hey Alya"` / `"Alya"` wake-phrase stripping and `TextToSpeech` spoken feedback toggle.
 - Adaptive AI Assistant pane (side pane on `>= 840.dp`, overlay on compact widths) supporting page summarization, translation, key-point extraction, auto-scroll, and OpenRouter-compatible models using a user-supplied runtime API key (with local preview fallback when unconfigured).
 - Adaptive dark UI with a compact branded top bar (app logo, active page title, Settings), a persistent vertical favicon rail, and a forward control on wider windows. Compact windows fold the assistant into a bottom sheet. A single AI entry lives in the address field.
-- New tabs render the home surface immediately; WebView instances are created lazily on first navigation, and a branded loading surface covers first paint until content is visible to avoid a blank/black flash. New-tab icons use the dedicated `newtab.png` artwork.
+- New tabs render the home surface immediately; WebView instances are created lazily on first navigation. The WebView uses a white page canvas while the first paint arrives, and the address field shows a loading spinner plus a progress line, matching standard browser loading behavior. New-tab icons use the dedicated `newtab.png` artwork.
 
 ## Build and Test
 
