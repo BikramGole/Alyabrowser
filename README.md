@@ -10,12 +10,13 @@ Alya is an AI-powered, voice-controlled Android browser designed first for table
 - Manage tabs in a favicon-only vertical rail at every window size, with active-tab highlighting, close controls, and a new-tab button.
 - Use back, forward, reload, stop, new tab, and close-tab controls.
 - Smooth scroll (`up`, `down`, `top`, `bottom`) and configurable-speed auto-scroll (`Slow`, `Medium`, `Fast`) via toolbar, voice, or `Ctrl+Shift+A`.
-- Keyboard shortcuts: `Ctrl+L` focus address, `Ctrl+T` new tab, `Ctrl+W` close tab, `Ctrl+R` reload, `Ctrl+Shift+A` toggle auto-scroll, `Ctrl+Shift+S` toggle AI Assistant, `Ctrl+,` open settings, and `Alt+Left/Right` history.
-- Pick an appearance theme in Settings: Midnight or Catppuccin Mocha, Macchiato, and Frappé, plus the search engine. Both choices persist across launches.
+- Keyboard shortcuts: `Ctrl+L` focus address, `Ctrl+T` new tab, `Ctrl+Shift+N` new incognito tab, `Ctrl+W` close tab, `Ctrl+R` reload, `Ctrl+H` history, `Ctrl+Shift+A` toggle auto-scroll, `Ctrl+Shift+S` toggle AI Assistant, `Ctrl+,` open settings, and `Alt+Left/Right` navigation.
+- Browse history recorded per successful page load, with a History panel to reopen or clear entries. Incognito tabs are excluded from history and marked in the address field and tab rail.
+- Pick an appearance theme in Settings: Midnight, Catppuccin Mocha, Macchiato, Frappé, or Daylight (light), plus the search engine. Both choices persist across launches.
 - Push-to-talk speech input (`SpeechRecognizer`) with `"Hey Alya"` / `"Alya"` wake-phrase stripping and `TextToSpeech` spoken feedback toggle.
 - Adaptive AI Assistant pane (side pane on `>= 840.dp`, overlay on compact widths) supporting page summarization, translation, key-point extraction, auto-scroll, and OpenRouter-compatible models using a user-supplied runtime API key (with local preview fallback when unconfigured).
-- Adaptive dark UI with a compact branded top bar (app logo, active page title, Settings), a persistent vertical favicon rail, and a forward control on wider windows. Compact windows fold the assistant into a bottom sheet. A single AI entry lives in the address field.
-- New tabs render the home surface immediately; WebView instances are created lazily on first navigation. The WebView uses a white page canvas while the first paint arrives, and the address field shows a loading spinner plus a progress line, matching standard browser loading behavior. New-tab icons use the dedicated `newtab.png` artwork.
+- Adaptive UI without a branded top bar: the address toolbar carries a triple-dot menu for a new incognito tab, History, Settings, and the light-theme toggle, alongside a persistent vertical favicon rail and a forward control on wider windows. Compact windows fold the assistant into a bottom sheet. A single AI entry lives in the address field.
+- New tabs render the home surface immediately; WebView instances are created lazily on first navigation. The WebView uses a white page canvas while the first paint arrives, and the address field shows a loading spinner plus a progress line, matching standard browser loading behavior. New-tab icons use the dedicated `newtab.png` artwork, and the speed dial swaps in dark brand marks for ChatGPT and GitHub on the light theme.
 
 ## Build and Test
 
