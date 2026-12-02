@@ -11,12 +11,10 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,9 +29,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,7 +62,6 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -109,14 +105,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -126,6 +120,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -138,12 +133,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import com.alya.browser.R
 import com.alya.browser.ai.AiConfig
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowserTab
@@ -206,20 +199,29 @@ fun BrowserScreen(
     onSubmit: (String) -> Unit,
     onAssistantPrompt: (String) -> Unit,
     onSaveAiConfig: (AiConfig) -> Unit,
+    sidebarExpanded: Boolean,
+    onSidebarExpandedChange: (Boolean) -> Unit,
 ) {
     val activeTab = browser.activeTab
     val activeId = browser.activeTabId
     val focusRequester = remember { FocusRequester() }
+    val rootFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var address by rememberSaveable(activeId) { mutableStateOf(activeTab?.url.orEmpty()) }
     var isEditingAddress by remember(activeId) { mutableStateOf(false) }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var compactSidebarOpen by rememberSaveable { mutableStateOf(false) }
+    val compactWindow = LocalConfiguration.current.screenWidthDp < 600
     val isHome = activeTab?.url.isNullOrBlank()
 
     LaunchedEffect(activeTab?.url, isEditingAddress) {
         if (!isEditingAddress) address = activeTab?.url.orEmpty()
+    }
+
+    LaunchedEffect(Unit) {
+        rootFocusRequester.requestFocus()
     }
 
     val submitAddress = {
@@ -232,6 +234,8 @@ fun BrowserScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(AlyaInk)
+            .focusRequester(rootFocusRequester)
+            .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
@@ -274,6 +278,23 @@ fun BrowserScreen(
                         browser.openTab(incognito = true)
                         true
                     }
+                    event.isCtrlPressed && event.key == Key.B -> {
+                        if (compactWindow) {
+                            compactSidebarOpen = !compactSidebarOpen
+                            if (compactSidebarOpen) showAssistant = false
+                        } else {
+                            onSidebarExpandedChange(!sidebarExpanded)
+                        }
+                        true
+                    }
+                    event.isCtrlPressed && event.key == Key.Tab -> {
+                        if (event.isShiftPressed) {
+                            browser.selectPreviousTab()
+                        } else {
+                            browser.selectNextTab()
+                        }
+                        true
+                    }
                     event.isAltPressed && event.key == Key.DirectionLeft -> {
                         browser.goBack(activeId)
                         true
@@ -290,6 +311,7 @@ fun BrowserScreen(
         val showForward = maxWidth >= 520.dp
         val compactTabs = maxWidth < 600.dp
 
+        BackHandler(enabled = compactSidebarOpen) { compactSidebarOpen = false }
         BackHandler(enabled = showSettings) { showSettings = false }
         BackHandler(enabled = showHistory) { showHistory = false }
         BackHandler(enabled = showAssistant) { showAssistant = false }
@@ -372,91 +394,146 @@ fun BrowserScreen(
                 },
             )
 
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                VerticalTabRail(
-                    tabs = browser.tabs,
-                    activeId = activeId,
-                    compact = compactTabs,
-                    onSelect = browser::selectTab,
-                    onClose = browser::closeTab,
-                    onNewTab = { browser.openTab() },
-                )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Row(Modifier.fillMaxSize()) {
+                    VerticalTabRail(
+                        tabs = browser.tabs,
+                        activeId = activeId,
+                        expanded = if (compactTabs) false else sidebarExpanded,
+                        compact = compactTabs,
+                        overlay = false,
+                        onSelect = browser::selectTab,
+                        onClose = browser::closeTab,
+                        onNewTab = { browser.openTab() },
+                        onToggleExpanded = {
+                            if (compactTabs) {
+                                compactSidebarOpen = true
+                                showAssistant = false
+                            } else {
+                                onSidebarExpandedChange(!sidebarExpanded)
+                            }
+                        },
+                    )
 
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (isHome) {
-                        AlyaHomeScreen(
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        FramedContent(
+                            gutter = if (compactTabs) 4.dp else 8.dp,
+                            cornerRadius = if (compactTabs) 10.dp else 14.dp,
+                            frameColor = AlyaInk,
+                            borderColor = AlyaBorder.copy(alpha = 0.45f),
                             modifier = Modifier.fillMaxSize(),
-                            searchEngine = searchEngine,
-                            incognito = activeTab?.incognito == true,
-                            onSearch = { query ->
-                                if (query.isNotBlank()) {
-                                    isEditingAddress = false
-                                    keyboard?.hide()
-                                    onSubmit(query)
-                                }
-                            },
-                            onOpenUrl = { url -> browser.navigate(activeId, url) },
-                        )
-                    } else {
-                        WebContent(browser, activeId, Modifier.fillMaxSize())
+                        ) {
+                            if (isHome) {
+                                AlyaHomeScreen(
+                                    modifier = Modifier.fillMaxSize(),
+                                    searchEngine = searchEngine,
+                                    incognito = activeTab?.incognito == true,
+                                    onSearch = { query ->
+                                        if (query.isNotBlank()) {
+                                            isEditingAddress = false
+                                            keyboard?.hide()
+                                            onSubmit(query)
+                                        }
+                                    },
+                                    onOpenUrl = { url -> browser.navigate(activeId, url) },
+                                )
+                            } else {
+                                WebContent(browser, activeId, Modifier.fillMaxSize())
+                            }
+                        }
+
+                        val pageError = activeTab?.lastError
+                        if (pageError != null && !isHome) {
+                            PageErrorCard(
+                                message = pageError,
+                                onRetry = { browser.reload(activeId) },
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(12.dp)
+                                    .fillMaxWidth(0.94f)
+                                    .widthIn(max = 520.dp),
+                            )
+                        }
+
+                        if (!sideAssistant) {
+                            CompactAssistant(
+                                visible = showAssistant,
+                                isListening = isListening,
+                                isSpeaking = isSpeaking,
+                                isSpeechPaused = isSpeechPaused,
+                                speechProgress = speechProgress,
+                                speechSpeed = speechSpeed,
+                                voiceStatus = voiceStatus,
+                                entries = assistantEntries,
+                                isBusy = isAiBusy,
+                                ttsEnabled = ttsEnabled,
+                                isAutoScrolling = browser.isAutoScrolling,
+                                autoScrollSpeed = browser.autoScrollSpeed,
+                                aiConfig = aiConfig,
+                                onDismiss = { showAssistant = false },
+                                onVoiceClick = onVoiceClick,
+                                onToggleTts = onToggleTts,
+                                onSpeechPlayPause = onSpeechPlayPause,
+                                onStopSpeaking = onStopSpeaking,
+                                onSpeechSpeedChange = onSpeechSpeedChange,
+                                onScrollSpeedChange = { browser.startAutoScroll(it) },
+                                onToggleAutoScroll = { browser.toggleAutoScroll() },
+                                onPrompt = onAssistantPrompt,
+                                onSaveConfig = onSaveAiConfig,
+                            )
+                        }
                     }
 
-                    val pageError = activeTab?.lastError
-                    if (pageError != null && !isHome) {
-                        PageErrorCard(
-                            message = pageError,
-                            onRetry = { browser.reload(activeId) },
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(12.dp)
-                                .fillMaxWidth(0.94f)
-                                .widthIn(max = 520.dp),
-                        )
-                    }
-
-                    if (!sideAssistant) {
-                        CompactAssistant(
+                    if (sideAssistant) {
+                        AnimatedVisibility(
                             visible = showAssistant,
-                            isListening = isListening,
-                            isSpeaking = isSpeaking,
-                            isSpeechPaused = isSpeechPaused,
-                            speechProgress = speechProgress,
-                            speechSpeed = speechSpeed,
-                            voiceStatus = voiceStatus,
-                            entries = assistantEntries,
-                            isBusy = isAiBusy,
-                            ttsEnabled = ttsEnabled,
-                            isAutoScrolling = browser.isAutoScrolling,
-                            autoScrollSpeed = browser.autoScrollSpeed,
-                            aiConfig = aiConfig,
-                            onDismiss = { showAssistant = false },
-                            onVoiceClick = onVoiceClick,
-                            onToggleTts = onToggleTts,
-                            onSpeechPlayPause = onSpeechPlayPause,
-                            onStopSpeaking = onStopSpeaking,
-                            onSpeechSpeedChange = onSpeechSpeedChange,
-                            onScrollSpeedChange = { browser.startAutoScroll(it) },
-                            onToggleAutoScroll = { browser.toggleAutoScroll() },
-                            onPrompt = onAssistantPrompt,
-                            onSaveConfig = onSaveAiConfig,
-                        )
+                            enter = slideInHorizontally(
+                                initialOffsetX = { it },
+                                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                            ) + fadeIn(tween(240)),
+                            exit = slideOutHorizontally(
+                                targetOffsetX = { it },
+                                animationSpec = tween(240, easing = FastOutLinearInEasing),
+                            ) + fadeOut(tween(180)),
+                        ) {
+                            assistantPane(Modifier.width(380.dp).fillMaxHeight())
+                        }
                     }
                 }
 
-                if (sideAssistant) {
-                    AnimatedVisibility(
-                        visible = showAssistant,
-                        enter = slideInHorizontally(
-                            initialOffsetX = { it },
-                            animationSpec = tween(320, easing = FastOutSlowInEasing),
-                        ) + fadeIn(tween(240)),
-                        exit = slideOutHorizontally(
-                            targetOffsetX = { it },
-                            animationSpec = tween(240, easing = FastOutLinearInEasing),
-                        ) + fadeOut(tween(180)),
-                    ) {
-                        assistantPane(Modifier.width(380.dp).fillMaxHeight())
-                    }
+                if (compactTabs && compactSidebarOpen) {
+                    val scrimInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(2f)
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .clickable(
+                                interactionSource = scrimInteraction,
+                                indication = null,
+                                onClick = { compactSidebarOpen = false },
+                            ),
+                    )
+                    VerticalTabRail(
+                        tabs = browser.tabs,
+                        activeId = activeId,
+                        expanded = true,
+                        compact = true,
+                        overlay = true,
+                        onSelect = {
+                            browser.selectTab(it)
+                            compactSidebarOpen = false
+                        },
+                        onClose = browser::closeTab,
+                        onNewTab = {
+                            browser.openTab()
+                            compactSidebarOpen = false
+                        },
+                        onToggleExpanded = { compactSidebarOpen = false },
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxHeight(),
+                    )
                 }
             }
         }
@@ -480,218 +557,6 @@ fun BrowserScreen(
             onClear = onClearHistory,
             onDismiss = { showHistory = false },
         )
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Tabs
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun VerticalTabRail(
-    tabs: List<BrowserTab>,
-    activeId: Long,
-    compact: Boolean,
-    onSelect: (Long) -> Unit,
-    onClose: (Long) -> Unit,
-    onNewTab: () -> Unit,
-) {
-    val border = AlyaBorder
-    val listState = rememberLazyListState()
-    val activeIndex = tabs.indexOfFirst { it.id == activeId }
-
-    LaunchedEffect(activeId, tabs.size) {
-        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
-    }
-
-    Column(
-        modifier = Modifier
-            .width(if (compact) 56.dp else 64.dp)
-            .zIndex(1f)
-            .fillMaxHeight()
-            .background(AlyaPanel)
-            .drawBehind {
-                drawLine(
-                    color = border,
-                    start = Offset(size.width, 0f),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = 1f,
-                )
-            }
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            items(tabs, key = { it.id }) { tab ->
-                RailTabButton(
-                    tab = tab,
-                    selected = tab.id == activeId,
-                    compact = compact,
-                    onSelect = { onSelect(tab.id) },
-                    onClose = { onClose(tab.id) },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Surface(
-            onClick = onNewTab,
-            color = AlyaElevated,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .size(40.dp)
-                .semantics { contentDescription = "New tab" },
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(19.dp), tint = AlyaAccent)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RailTabButton(
-    tab: BrowserTab,
-    selected: Boolean,
-    compact: Boolean,
-    onSelect: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val background by animateColorAsState(
-        targetValue = when {
-            selected -> AlyaElevated
-            hovered -> AlyaSurface2.copy(alpha = 0.6f)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(160),
-        label = "railTabBackground",
-    )
-    val title = tab.title.ifBlank { "New tab" }
-    val buttonSize = if (compact) 40.dp else 44.dp
-
-    Box(modifier = Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
-                .background(background)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onSelect,
-                )
-                .semantics {
-                    contentDescription = if (selected) {
-                        "Current tab: $title"
-                    } else {
-                        "Switch to $title"
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .width(3.dp)
-                        .height(18.dp)
-                        .clip(CircleShape)
-                        .background(AlyaAccent),
-                )
-            }
-            TabFavicon(
-                tab = tab,
-                selected = selected,
-                size = if (compact) 22.dp else 26.dp,
-            )
-        }
-
-        if (selected || hovered) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(AlyaPanel)
-                    .border(1.dp, AlyaBorder, CircleShape)
-                    .clickable(onClick = onClose)
-                    .semantics { contentDescription = "Close $title" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Close, null, Modifier.size(12.dp), tint = AlyaMuted)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TabFavicon(tab: BrowserTab, selected: Boolean, size: Dp) {
-    if (tab.url.isBlank()) {
-        if (tab.incognito) {
-            Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Rounded.VisibilityOff,
-                    contentDescription = null,
-                    modifier = Modifier.size(size * 0.9f),
-                    tint = AlyaAccent,
-                )
-            }
-        } else {
-            AppLogo(
-                size = size,
-                cornerRadius = size * 0.22f,
-                imageRes = R.drawable.newtab,
-            )
-        }
-        return
-    }
-
-    val bitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
-    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
-        when {
-            tab.loading -> CircularProgressIndicator(
-                modifier = Modifier.size(size * 0.78f),
-                strokeWidth = 1.5.dp,
-                color = if (selected) AlyaAccent else AlyaMuted,
-            )
-
-            bitmap != null -> Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize().padding(1.dp),
-                contentScale = ContentScale.Fit,
-            )
-
-            else -> Icon(
-                if (tab.incognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Public,
-                contentDescription = null,
-                modifier = Modifier.size(size * 0.9f),
-                tint = if (tab.incognito) {
-                    AlyaAccent
-                } else if (selected) {
-                    AlyaMuted
-                } else {
-                    AlyaMuted.copy(alpha = 0.7f)
-                },
-            )
-        }
-
-        if (tab.incognito && !tab.loading) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size((size * 0.32f).coerceAtLeast(5.dp))
-                    .clip(CircleShape)
-                    .background(AlyaAccent),
-            )
-        }
     }
 }
 
@@ -2134,57 +1999,6 @@ private fun AssistantComposer(
 // ─────────────────────────────────────────────────────────────────────────────
 //  Small shared components
 // ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun IconAction(
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    enabled: Boolean = true,
-    selected: Boolean = false,
-    tint: Color = if (selected) AlyaAccent else AlyaMuted,
-    icon: @Composable () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "iconActionScale",
-    )
-    val background by animateColorAsState(
-        targetValue = when {
-            !enabled -> Color.Transparent
-            pressed -> AlyaSurface2
-            hovered -> AlyaElevated.copy(alpha = 0.85f)
-            selected -> AlyaAccentSoft
-            else -> Color.Transparent
-        },
-        animationSpec = tween(140),
-        label = "iconActionBackground",
-    )
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        color = background,
-        shape = RoundedCornerShape(10.dp),
-        modifier = modifier
-            .size(size)
-            .scale(scale)
-            .semantics { contentDescription = description },
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.material3.LocalContentColor provides tint,
-            ) {
-                icon()
-            }
-        }
-    }
-}
 
 @Composable
 private fun Waveform(color: Color) {
