@@ -109,7 +109,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -138,6 +137,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.alya.browser.R
 import com.alya.browser.ai.AiConfig
 import com.alya.browser.browser.BrowserSessionHost
@@ -387,11 +387,6 @@ fun BrowserScreen(
                         )
                     }
 
-                    PageLoadingOverlayHost(
-                        tab = activeTab,
-                        visible = !isHome && activeTab?.loading == true && activeTab?.contentVisible == false,
-                    )
-
                     if (!sideAssistant) {
                         CompactAssistant(
                             visible = showAssistant,
@@ -466,6 +461,7 @@ private fun ChromeBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .zIndex(1f)
             .height(46.dp)
             .background(AlyaPanel)
             .drawBehind {
@@ -529,6 +525,7 @@ private fun VerticalTabRail(
     Column(
         modifier = Modifier
             .width(if (compact) 56.dp else 64.dp)
+            .zIndex(1f)
             .fillMaxHeight()
             .background(AlyaPanel)
             .drawBehind {
@@ -716,6 +713,7 @@ private fun AddressToolbar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .zIndex(1f)
             .background(AlyaPanel)
             .drawBehind {
                 drawLine(
@@ -1044,116 +1042,13 @@ private fun AddressField(
 
 @Composable
 private fun WebContent(browser: BrowserSessionHost, activeId: Long, modifier: Modifier) {
-    Box(modifier.background(AlyaInk)) {
+    Box(modifier.background(Color.White)) {
         key(activeId) {
             AndroidView(
                 factory = { browser.webViewFor(activeId) },
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { browser.detachWebView(activeId) },
             )
-        }
-    }
-}
-
-@Composable
-private fun PageLoadingOverlayHost(tab: BrowserTab?, visible: Boolean) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(120)),
-        exit = fadeOut(tween(220)),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        PageLoadingOverlay(tab = tab, modifier = Modifier.fillMaxSize())
-    }
-}
-
-@Composable
-private fun PageLoadingOverlay(tab: BrowserTab?, modifier: Modifier = Modifier) {
-    val host = remember(tab?.url) {
-        runCatching { java.net.URI(tab?.url.orEmpty()).host }.getOrNull().orEmpty()
-    }
-    val progress = (tab?.progress ?: 0).coerceIn(0, 100)
-    val progressFraction = (progress / 100f).coerceIn(0.02f, 1f)
-    val favicon = remember(tab?.favicon) { tab?.favicon?.asImageBitmap() }
-
-    Box(
-        modifier = modifier
-            .background(AlyaInk)
-            .background(
-                Brush.verticalGradient(
-                    0f to Color(0xFF2B1F3A).copy(alpha = 0.55f),
-                    0.6f to AlyaInk,
-                    1f to AlyaInk,
-                ),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AlyaElevated),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (favicon != null) {
-                    Image(
-                        bitmap = favicon,
-                        contentDescription = null,
-                        modifier = Modifier.size(30.dp),
-                        contentScale = ContentScale.Fit,
-                    )
-                } else {
-                    Icon(
-                        Icons.Rounded.Public,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = AlyaMuted,
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = host.ifBlank { "Opening page" },
-                color = AlyaTextPrime,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 280.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(15.dp),
-                    strokeWidth = 2.dp,
-                    color = AlyaAccent,
-                )
-                Text(
-                    text = if (progress in 1..99) "Loading $progress%" else "Loading",
-                    color = AlyaMuted,
-                    fontSize = 11.sp,
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Box(
-                modifier = Modifier
-                    .width(180.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(AlyaBorder.copy(alpha = 0.7f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progressFraction)
-                        .clip(CircleShape)
-                        .background(AlyaAccent),
-                )
-            }
         }
     }
 }
