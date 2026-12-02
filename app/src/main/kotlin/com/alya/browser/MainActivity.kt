@@ -78,6 +78,7 @@ private const val KEY_API_KEY = "openrouter_api_key"
 private const val KEY_MODEL = "openrouter_model"
 private const val KEY_THEME = "theme_palette"
 private const val KEY_SEARCH_ENGINE = "search_engine"
+private const val KEY_SIDEBAR_EXPANDED = "sidebar_expanded"
 
 @Composable
 private fun AlyaBrowser(
@@ -94,6 +95,14 @@ private fun AlyaBrowser(
     val history = remember(prefs) { BrowsingHistory(prefs) }
     val browser = remember(activity, history) {
         BrowserSessionHost(activity) { url, title -> history.record(url, title) }
+    }
+    var sidebarExpanded by remember {
+        mutableStateOf(
+            prefs.getBoolean(
+                KEY_SIDEBAR_EXPANDED,
+                activity.resources.configuration.screenWidthDp >= 600,
+            ),
+        )
     }
     val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
     val scope = rememberCoroutineScope()
@@ -299,6 +308,11 @@ private fun AlyaBrowser(
                     "Cleared OpenRouter API key. Local preview mode active."
                 },
             )
+        },
+        sidebarExpanded = sidebarExpanded,
+        onSidebarExpandedChange = { expanded ->
+            sidebarExpanded = expanded
+            prefs.edit().putBoolean(KEY_SIDEBAR_EXPANDED, expanded).apply()
         },
     )
 }
