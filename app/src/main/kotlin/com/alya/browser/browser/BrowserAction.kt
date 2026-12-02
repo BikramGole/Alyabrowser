@@ -1,9 +1,6 @@
 package com.alya.browser.browser
 
-import java.net.URLEncoder
-
 const val ALYA_HOME_URL = "https://duckduckgo.com"
-const val ALYA_SEARCH_URL_PREFIX = "https://duckduckgo.com/?q="
 
 enum class ScrollDirection {
     UP,
@@ -164,8 +161,7 @@ object BrowserActionParser {
         }
     }
 
-    private fun searchUrl(query: String): String =
-        "$ALYA_SEARCH_URL_PREFIX${URLEncoder.encode(query, "UTF-8")}"
+    private fun searchUrl(query: String): String = SearchEngineSettings.current.searchUrl(query)
 
     private fun detectSpeed(normalized: String): ScrollSpeed = when {
         "slow" in normalized -> ScrollSpeed.SLOW
