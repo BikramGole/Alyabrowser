@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import com.alya.browser.ui.theme.AlyaBorder
 import com.alya.browser.ui.theme.AlyaElevated
 import com.alya.browser.ui.theme.AlyaInk
 import com.alya.browser.ui.theme.AlyaMuted
+import com.alya.browser.ui.theme.LocalAlyaPalette
 import com.alya.browser.ui.theme.AlyaTextPrime
 
 private data class HomeShortcut(
@@ -69,12 +71,25 @@ private data class HomeShortcut(
     val purpose: String,
     val url: String,
     val iconRes: Int,
+    val lightIconRes: Int = iconRes,
 )
 
 private val homeShortcuts = listOf(
-    HomeShortcut("ChatGPT", "AI assistant", "https://chatgpt.com/", R.drawable.ic_brand_chatgpt),
+    HomeShortcut(
+        "ChatGPT",
+        "AI assistant",
+        "https://chatgpt.com/",
+        R.drawable.ic_brand_chatgpt,
+        R.drawable.ic_brand_chatgpt_dark,
+    ),
     HomeShortcut("YouTube", "Video & learning", "https://youtube.com/", R.drawable.ic_brand_youtube),
-    HomeShortcut("GitHub", "Development", "https://github.com/", R.drawable.ic_brand_github),
+    HomeShortcut(
+        "GitHub",
+        "Development",
+        "https://github.com/",
+        R.drawable.ic_brand_github,
+        R.drawable.ic_brand_github_dark,
+    ),
     HomeShortcut("Reddit", "Communities", "https://reddit.com/", R.drawable.ic_brand_reddit),
     HomeShortcut("Yandex", "Search engine", "https://yandex.com/", R.drawable.ic_brand_yandex),
     HomeShortcut("Abyssal", "Personal site", "https://abyssal-oath.vercel.app/", R.drawable.ic_brand_abyssal),
@@ -84,12 +99,14 @@ private val homeShortcuts = listOf(
 fun AlyaHomeScreen(
     modifier: Modifier = Modifier,
     searchEngine: SearchEngine,
+    incognito: Boolean = false,
     onSearch: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    val isLight = LocalAlyaPalette.current.isLight
 
     val submit = {
         if (query.isNotBlank()) {
@@ -103,7 +120,11 @@ fun AlyaHomeScreen(
             .background(AlyaInk)
             .background(
                 Brush.verticalGradient(
-                    0f to Color(0xFF3A2A4D).copy(alpha = 0.45f),
+                    0f to if (isLight) {
+                        Color(0xFFEBD8C5).copy(alpha = 0.6f)
+                    } else {
+                        Color(0xFF3A2A4D).copy(alpha = 0.45f)
+                    },
                     0.38f to AlyaInk,
                     1f to AlyaInk,
                 ),
@@ -125,6 +146,42 @@ fun AlyaHomeScreen(
             Spacer(Modifier.height(topSpace))
 
             AppLogo(size = if (compact) 56.dp else 72.dp, cornerRadius = 18.dp)
+
+            if (incognito) {
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                Surface(
+                    color = AlyaAccent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        AlyaAccent.copy(alpha = 0.35f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.VisibilityOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = AlyaAccent,
+                        )
+                        Text(
+                            "Incognito",
+                            color = AlyaAccent,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "history won't be saved",
+                            color = AlyaMuted,
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                }
+            }
 
             Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
 
@@ -284,6 +341,7 @@ private fun QuickLinkTile(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val isLight = LocalAlyaPalette.current.isLight
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
         animationSpec = tween(90),
@@ -309,7 +367,9 @@ private fun QuickLinkTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    painter = painterResource(shortcut.iconRes),
+                    painter = painterResource(
+                        if (isLight) shortcut.lightIconRes else shortcut.iconRes,
+                    ),
                     contentDescription = null,
                     modifier = Modifier.size(28.dp),
                     contentScale = ContentScale.Fit,
