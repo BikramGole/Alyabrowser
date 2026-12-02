@@ -69,11 +69,15 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
@@ -83,6 +87,7 @@ import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -142,6 +147,7 @@ import com.alya.browser.R
 import com.alya.browser.ai.AiConfig
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowserTab
+import com.alya.browser.browser.HistoryEntry
 import com.alya.browser.browser.ScrollSpeed
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.ui.theme.AlyaAccent
@@ -180,6 +186,8 @@ fun BrowserScreen(
     onPaletteChange: (AlyaPaletteId) -> Unit,
     searchEngine: SearchEngine,
     onSearchEngineChange: (SearchEngine) -> Unit,
+    historyEntries: List<HistoryEntry>,
+    onClearHistory: () -> Unit,
     voiceStatus: String,
     isListening: Boolean,
     isSpeaking: Boolean,
@@ -207,6 +215,7 @@ fun BrowserScreen(
     var isEditingAddress by remember(activeId) { mutableStateOf(false) }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
     val isHome = activeTab?.url.isNullOrBlank()
 
     LaunchedEffect(activeTab?.url, isEditingAddress) {
@@ -253,6 +262,16 @@ fun BrowserScreen(
                     }
                     event.isCtrlPressed && event.key == Key.Comma -> {
                         showSettings = !showSettings
+                        if (showSettings) showHistory = false
+                        true
+                    }
+                    event.isCtrlPressed && event.key == Key.H -> {
+                        showHistory = !showHistory
+                        if (showHistory) showSettings = false
+                        true
+                    }
+                    event.isCtrlPressed && event.isShiftPressed && event.key == Key.N -> {
+                        browser.openTab(incognito = true)
                         true
                     }
                     event.isAltPressed && event.key == Key.DirectionLeft -> {
@@ -272,6 +291,7 @@ fun BrowserScreen(
         val compactTabs = maxWidth < 600.dp
 
         BackHandler(enabled = showSettings) { showSettings = false }
+        BackHandler(enabled = showHistory) { showHistory = false }
         BackHandler(enabled = showAssistant) { showAssistant = false }
 
         val assistantPane: @Composable (Modifier) -> Unit = { modifier ->
@@ -304,21 +324,6 @@ fun BrowserScreen(
         }
 
         Column(Modifier.fillMaxSize()) {
-            ChromeBar(
-                activeTitle = if (isHome) {
-                    "Alya"
-                } else {
-                    activeTab?.title?.takeIf(String::isNotBlank) ?: "New tab"
-                },
-                isSettingsOpen = showSettings,
-                isListening = isListening,
-                isSpeaking = isSpeaking,
-                onSettingsClick = {
-                    showAssistant = false
-                    showSettings = true
-                },
-            )
-
             AddressToolbar(
                 activeTab = activeTab,
                 address = address,
@@ -327,6 +332,7 @@ fun BrowserScreen(
                 showForward = showForward,
                 isListening = isListening,
                 isAssistantOpen = showAssistant,
+                isLightTheme = paletteId == AlyaPaletteId.LIGHT,
                 focusRequester = focusRequester,
                 onAddressChange = {
                     address = it
@@ -343,6 +349,26 @@ fun BrowserScreen(
                 onVoiceClick = onVoiceClick,
                 onAssistantClick = {
                     showAssistant = !showAssistant
+                },
+                onOpenHistory = {
+                    showAssistant = false
+                    showSettings = false
+                    showHistory = true
+                },
+                onOpenSettings = {
+                    showAssistant = false
+                    showHistory = false
+                    showSettings = true
+                },
+                onNewIncognitoTab = { browser.openTab(incognito = true) },
+                onToggleLightTheme = {
+                    onPaletteChange(
+                        if (paletteId == AlyaPaletteId.LIGHT) {
+                            AlyaPaletteId.MIDNIGHT
+                        } else {
+                            AlyaPaletteId.LIGHT
+                        },
+                    )
                 },
             )
 
@@ -361,6 +387,7 @@ fun BrowserScreen(
                         AlyaHomeScreen(
                             modifier = Modifier.fillMaxSize(),
                             searchEngine = searchEngine,
+                            incognito = activeTab?.incognito == true,
                             onSearch = { query ->
                                 if (query.isNotBlank()) {
                                     isEditingAddress = false
@@ -442,68 +469,23 @@ fun BrowserScreen(
             onSearchEngineChange = onSearchEngineChange,
             onDismiss = { showSettings = false },
         )
-    }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Chrome bar and tabs
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun ChromeBar(
-    activeTitle: String,
-    isSettingsOpen: Boolean,
-    isListening: Boolean,
-    isSpeaking: Boolean,
-    onSettingsClick: () -> Unit,
-) {
-    val border = AlyaBorder
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .zIndex(1f)
-            .height(46.dp)
-            .background(AlyaPanel)
-            .drawBehind {
-                drawLine(
-                    color = border,
-                    start = Offset(0f, size.height),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = 1f,
-                )
-            }
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppLogo(size = 26.dp, cornerRadius = 8.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = activeTitle,
-            color = AlyaMuted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+        HistoryOverlay(
+            visible = showHistory,
+            entries = historyEntries,
+            onOpen = { entry ->
+                showHistory = false
+                browser.navigate(activeId, entry.url)
+            },
+            onClear = onClearHistory,
+            onDismiss = { showHistory = false },
         )
-
-        if (isListening || isSpeaking) {
-            Spacer(Modifier.width(6.dp))
-            PulsingDot(color = if (isListening) AlyaDanger else AlyaTeal)
-        }
-
-        Spacer(Modifier.width(4.dp))
-        IconAction(
-            description = "Settings",
-            size = 36.dp,
-            selected = isSettingsOpen,
-            tint = if (isSettingsOpen) AlyaAccent else AlyaMuted,
-            onClick = onSettingsClick,
-        ) {
-            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(19.dp))
-        }
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Tabs
+// ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun VerticalTabRail(
@@ -652,11 +634,22 @@ private fun RailTabButton(
 @Composable
 private fun TabFavicon(tab: BrowserTab, selected: Boolean, size: Dp) {
     if (tab.url.isBlank()) {
-        AppLogo(
-            size = size,
-            cornerRadius = size * 0.22f,
-            imageRes = R.drawable.newtab,
-        )
+        if (tab.incognito) {
+            Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.VisibilityOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(size * 0.9f),
+                    tint = AlyaAccent,
+                )
+            }
+        } else {
+            AppLogo(
+                size = size,
+                cornerRadius = size * 0.22f,
+                imageRes = R.drawable.newtab,
+            )
+        }
         return
     }
 
@@ -677,10 +670,26 @@ private fun TabFavicon(tab: BrowserTab, selected: Boolean, size: Dp) {
             )
 
             else -> Icon(
-                Icons.Rounded.Public,
+                if (tab.incognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Public,
                 contentDescription = null,
                 modifier = Modifier.size(size * 0.9f),
-                tint = if (selected) AlyaMuted else AlyaMuted.copy(alpha = 0.7f),
+                tint = if (tab.incognito) {
+                    AlyaAccent
+                } else if (selected) {
+                    AlyaMuted
+                } else {
+                    AlyaMuted.copy(alpha = 0.7f)
+                },
+            )
+        }
+
+        if (tab.incognito && !tab.loading) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size((size * 0.32f).coerceAtLeast(5.dp))
+                    .clip(CircleShape)
+                    .background(AlyaAccent),
             )
         }
     }
@@ -699,6 +708,7 @@ private fun AddressToolbar(
     showForward: Boolean,
     isListening: Boolean,
     isAssistantOpen: Boolean,
+    isLightTheme: Boolean,
     focusRequester: FocusRequester,
     onAddressChange: (String) -> Unit,
     onEditingChange: (Boolean) -> Unit,
@@ -708,7 +718,12 @@ private fun AddressToolbar(
     onReloadOrStop: () -> Unit,
     onVoiceClick: () -> Unit,
     onAssistantClick: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onNewIncognitoTab: () -> Unit,
+    onToggleLightTheme: () -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     val border = AlyaBorder
     Row(
         modifier = Modifier
@@ -759,6 +774,7 @@ private fun AddressToolbar(
             progress = activeTab?.progress ?: 0,
             hasError = activeTab?.lastError != null,
             isEditing = isEditing,
+            isIncognito = activeTab?.incognito == true,
             isListening = isListening,
             isAssistantOpen = isAssistantOpen,
             focusRequester = focusRequester,
@@ -803,7 +819,106 @@ private fun AddressToolbar(
                 )
             }
         }
+
+        Box {
+            IconAction(
+                description = "Browser menu",
+                size = 40.dp,
+                onClick = { menuExpanded = true },
+            ) {
+                Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp), tint = AlyaTextPrime)
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                modifier = Modifier
+                    .widthIn(min = 214.dp)
+                    .background(AlyaElevated),
+            ) {
+                BrowserMenuItem(
+                    icon = Icons.Rounded.VisibilityOff,
+                    label = "New incognito tab",
+                    onClick = {
+                        menuExpanded = false
+                        onNewIncognitoTab()
+                    },
+                )
+                BrowserMenuItem(
+                    icon = Icons.Rounded.History,
+                    label = "History",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenHistory()
+                    },
+                )
+                BrowserMenuItem(
+                    icon = Icons.Rounded.Settings,
+                    label = "Settings",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenSettings()
+                    },
+                )
+                HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+                BrowserMenuItem(
+                    icon = Icons.Rounded.LightMode,
+                    label = "Light theme",
+                    selected = isLightTheme,
+                    onClick = {
+                        menuExpanded = false
+                        onToggleLightTheme()
+                    },
+                    trailing = if (isLightTheme) {
+                        {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = AlyaAccent,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun BrowserMenuItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    DropdownMenuItem(
+        text = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = if (selected) AlyaAccent else AlyaMuted,
+                )
+                Text(
+                    label,
+                    color = AlyaTextPrime,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                trailing?.invoke()
+            }
+        },
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -817,6 +932,7 @@ private fun AddressField(
     progress: Int,
     hasError: Boolean,
     isEditing: Boolean,
+    isIncognito: Boolean,
     isListening: Boolean,
     isAssistantOpen: Boolean,
     focusRequester: FocusRequester,
@@ -884,6 +1000,12 @@ private fun AddressField(
                             color = AlyaAccent,
                         )
                         hasError -> Icon(Icons.Rounded.WarningAmber, null, Modifier.size(16.dp), tint = AlyaDanger)
+                        isIncognito -> Icon(
+                            Icons.Rounded.VisibilityOff,
+                            null,
+                            Modifier.size(15.dp),
+                            tint = AlyaAccent,
+                        )
                         url.isBlank() -> Image(
                             painter = painterResource(searchEngine.iconRes),
                             contentDescription = null,
@@ -925,12 +1047,14 @@ private fun AddressField(
                         Text(
                             text = when {
                                 hasError -> "Connection problem"
+                                isIncognito -> "Incognito tab — not saved to history"
                                 secure -> "Secure HTTPS connection"
                                 url.isBlank() -> "Start page"
                                 else -> "Unencrypted HTTP connection"
                             },
                             color = when {
                                 hasError -> AlyaDanger
+                                isIncognito -> AlyaAccent
                                 secure -> AlyaSuccess
                                 else -> AlyaMuted
                             },
@@ -988,7 +1112,11 @@ private fun AddressField(
                     Box {
                         if (address.isEmpty()) {
                             Text(
-                                "Search ${searchEngine.label} or enter address",
+                                if (isIncognito) {
+                                    "Search privately or enter address"
+                                } else {
+                                    "Search ${searchEngine.label} or enter address"
+                                },
                                 color = AlyaMuted.copy(alpha = 0.75f),
                                 fontSize = 12.5.sp,
                                 maxLines = 1,
@@ -2056,26 +2184,6 @@ private fun IconAction(
             }
         }
     }
-}
-
-@Composable
-private fun PulsingDot(color: Color) {
-    val inf = rememberInfiniteTransition(label = "pulseDot")
-    val alpha by inf.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        label = "pulseDotAlpha",
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-    )
-    Box(
-        Modifier
-            .size(6.dp)
-            .clip(CircleShape)
-            .background(color.copy(alpha = alpha)),
-    )
 }
 
 @Composable
