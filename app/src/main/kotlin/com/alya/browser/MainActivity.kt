@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,8 @@ import com.alya.browser.ai.OpenRouterClient
 import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.BrowserSessionHost
+import com.alya.browser.browser.SearchEngine
+import com.alya.browser.browser.SearchEngineSettings
 import com.alya.browser.ui.AssistantEntry
 import com.alya.browser.ui.BrowserScreen
 import com.alya.browser.ui.theme.AlyaPaletteId
@@ -47,6 +50,9 @@ class MainActivity : ComponentActivity() {
                     }.getOrDefault(AlyaPaletteId.MIDNIGHT),
                 )
             }
+            var searchEngine by remember {
+                mutableStateOf(SearchEngine.fromId(prefs.getString(KEY_SEARCH_ENGINE, null)))
+            }
             AlyaTheme(paletteId = paletteId) {
                 AlyaBrowser(
                     activity = this,
@@ -54,6 +60,11 @@ class MainActivity : ComponentActivity() {
                     onPaletteChange = { selected ->
                         paletteId = selected
                         prefs.edit().putString(KEY_THEME, selected.name).apply()
+                    },
+                    searchEngine = searchEngine,
+                    onSearchEngineChange = { selected ->
+                        searchEngine = selected
+                        prefs.edit().putString(KEY_SEARCH_ENGINE, selected.id).apply()
                     },
                 )
             }
@@ -65,13 +76,17 @@ private const val PREFS_NAME = "alya_ai_settings"
 private const val KEY_API_KEY = "openrouter_api_key"
 private const val KEY_MODEL = "openrouter_model"
 private const val KEY_THEME = "theme_palette"
+private const val KEY_SEARCH_ENGINE = "search_engine"
 
 @Composable
 private fun AlyaBrowser(
     activity: Activity,
     paletteId: AlyaPaletteId,
     onPaletteChange: (AlyaPaletteId) -> Unit,
+    searchEngine: SearchEngine,
+    onSearchEngineChange: (SearchEngine) -> Unit,
 ) {
+    SideEffect { SearchEngineSettings.current = searchEngine }
     val browser = remember(activity) { BrowserSessionHost(activity) }
     val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
     val scope = rememberCoroutineScope()
@@ -222,6 +237,8 @@ private fun AlyaBrowser(
         browser = browser,
         paletteId = paletteId,
         onPaletteChange = onPaletteChange,
+        searchEngine = searchEngine,
+        onSearchEngineChange = onSearchEngineChange,
         voiceStatus = voiceUi.statusText,
         isListening = voiceUi.isListening,
         isSpeaking = voiceUi.isSpeaking,
