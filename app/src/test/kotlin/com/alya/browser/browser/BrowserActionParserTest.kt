@@ -85,4 +85,67 @@ class BrowserActionParserTest {
             BrowserActionParser.parse("android browser"),
         )
     }
+
+    @Test
+    fun usesSelectedSearchEngineForQueries() {
+        val previous = SearchEngineSettings.current
+        try {
+            SearchEngineSettings.current = SearchEngine.GOOGLE
+            assertEquals(
+                BrowserAction.Navigate("https://www.google.com/search?q=python+tutorials"),
+                BrowserActionParser.parse("search for python tutorials"),
+            )
+
+            SearchEngineSettings.current = SearchEngine.BING
+            assertEquals(
+                BrowserAction.Navigate("https://www.bing.com/search?q=android+browser"),
+                BrowserActionParser.parse("android browser"),
+            )
+
+            SearchEngineSettings.current = SearchEngine.BRAVE
+            assertEquals(
+                BrowserAction.Navigate("https://search.brave.com/search?q=compose+ui"),
+                BrowserActionParser.parse("compose ui"),
+            )
+        } finally {
+            SearchEngineSettings.current = previous
+        }
+    }
+
+    @Test
+    fun buildsSearchUrlsForEveryEngine() {
+        assertEquals(
+            "https://www.google.com/search?q=hello+world",
+            SearchEngine.GOOGLE.searchUrl("hello world"),
+        )
+        assertEquals(
+            "https://www.bing.com/search?q=hello+world",
+            SearchEngine.BING.searchUrl("hello world"),
+        )
+        assertEquals(
+            "https://duckduckgo.com/?q=hello+world",
+            SearchEngine.DUCKDUCKGO.searchUrl("hello world"),
+        )
+        assertEquals(
+            "https://yandex.com/search/?text=hello+world",
+            SearchEngine.YANDEX.searchUrl("hello world"),
+        )
+        assertEquals(
+            "https://search.brave.com/search?q=hello+world",
+            SearchEngine.BRAVE.searchUrl("hello world"),
+        )
+        assertEquals(
+            "https://www.ecosia.org/search?q=hello+world",
+            SearchEngine.ECOSIA.searchUrl("hello world"),
+        )
+    }
+
+    @Test
+    fun resolvesSearchEngineIdsWithDuckDuckGoFallback() {
+        assertEquals(SearchEngine.GOOGLE, SearchEngine.fromId("google"))
+        assertEquals(SearchEngine.YANDEX, SearchEngine.fromId("yandex"))
+        assertEquals(SearchEngine.ECOSIA, SearchEngine.fromId("ecosia"))
+        assertEquals(SearchEngine.DEFAULT, SearchEngine.fromId("unknown"))
+        assertEquals(SearchEngine.DEFAULT, SearchEngine.fromId(null))
+    }
 }
