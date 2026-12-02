@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,20 +30,28 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.alya.browser.browser.SearchEngine
 import com.alya.browser.ui.theme.AlyaAccent
 import com.alya.browser.ui.theme.AlyaAccentSoft
 import com.alya.browser.ui.theme.AlyaBorder
@@ -58,6 +67,8 @@ fun SettingsOverlay(
     visible: Boolean,
     paletteId: AlyaPaletteId,
     onPaletteChange: (AlyaPaletteId) -> Unit,
+    searchEngine: SearchEngine,
+    onSearchEngineChange: (SearchEngine) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -96,7 +107,7 @@ fun SettingsOverlay(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
                         .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -166,10 +177,9 @@ fun SettingsOverlay(
                     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
 
                     SectionLabel("BROWSER")
-                    InfoRow(
-                        icon = Icons.Rounded.Search,
-                        label = "Search engine",
-                        value = "DuckDuckGo",
+                    SearchEngineSelector(
+                        current = searchEngine,
+                        onSelect = onSearchEngineChange,
                     )
                     InfoRow(
                         icon = Icons.Rounded.Settings,
@@ -228,7 +238,7 @@ private fun ThemeOption(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -262,6 +272,98 @@ private fun ThemeOption(
                     contentDescription = "Selected",
                     modifier = Modifier.size(17.dp),
                     tint = AlyaAccent,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchEngineSelector(
+    current: SearchEngine,
+    onSelect: (SearchEngine) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            color = AlyaElevated,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Image(
+                    painter = painterResource(current.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    contentScale = ContentScale.Fit,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Search engine",
+                        color = AlyaTextPrime,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        current.label,
+                        color = AlyaMuted,
+                        fontSize = 9.5.sp,
+                    )
+                }
+                Icon(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Change search engine",
+                    modifier = Modifier.size(17.dp),
+                    tint = AlyaMuted,
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .widthIn(min = 230.dp)
+                .background(AlyaElevated),
+        ) {
+            SearchEngine.entries.forEach { engine ->
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(engine.iconRes),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                contentScale = ContentScale.Fit,
+                            )
+                            Text(
+                                engine.label,
+                                color = AlyaTextPrime,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (engine == current) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    modifier = Modifier.size(15.dp),
+                                    tint = AlyaAccent,
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        onSelect(engine)
+                        expanded = false
+                    },
                 )
             }
         }
