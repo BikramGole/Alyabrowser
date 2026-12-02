@@ -40,6 +40,7 @@ class BrowserSessionHost(
     private val context = context
     private val webViews = mutableMapOf<Long, WebView>()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val recentTabIds = mutableListOf<Long>()
     private var nextId = 1L
 
     var tabs by mutableStateOf(listOf<BrowserTab>())
@@ -76,6 +77,7 @@ class BrowserSessionHost(
         val id = nextId++
         tabs = tabs + BrowserTab(id, incognito = incognito)
         activeTabId = id
+        markRecent(id)
         return id
     }
 
@@ -83,7 +85,20 @@ class BrowserSessionHost(
         if (tabs.any { it.id == id }) {
             if (activeTabId != id) stopAutoScroll()
             activeTabId = id
+            markRecent(id)
         }
+    }
+
+    fun selectNextTab() = cycleTab(1)
+
+    fun selectPreviousTab() = cycleTab(-1)
+
+    private fun cycleTab(step: Int) {
+        val next = adjacentTabId(tabs.map { it.id }, activeTabId, step) ?: return
+        if (next == activeTabId) return
+        stopAutoScroll()
+        activeTabId = next
+        markRecent(next)
     }
 
     fun closeTab(id: Long) {
@@ -93,6 +108,8 @@ class BrowserSessionHost(
             webViews.remove(onlyId)?.destroy()
             tabs = listOf(BrowserTab(onlyId))
             activeTabId = onlyId
+            recentTabIds.clear()
+            recentTabIds += onlyId
             return
         }
 
@@ -104,7 +121,13 @@ class BrowserSessionHost(
             view.destroy()
         }
         tabs = tabs.filterNot { it.id == id }
-        if (activeTabId == id) activeTabId = tabs[closingIndex.coerceAtMost(tabs.lastIndex)].id
+        recentTabIds.remove(id)
+        if (activeTabId == id) {
+            val next = chooseTabAfterClose(tabs.map { it.id }, recentTabIds, closingIndex)
+                ?: return
+            activeTabId = next
+            markRecent(next)
+        }
     }
 
     fun webViewFor(id: Long): WebView = webViews[id] ?: createWebView(id)
@@ -324,6 +347,12 @@ class BrowserSessionHost(
                 }
             }
         }.also { webViews[id] = it }
+    }
+
+    private fun markRecent(id: Long) {
+        recentTabIds.remove(id)
+        recentTabIds.add(0, id)
+        while (recentTabIds.size > tabs.size) recentTabIds.removeAt(recentTabIds.lastIndex)
     }
 
     private fun update(id: Long, transform: (BrowserTab) -> BrowserTab) {
