@@ -1,13 +1,12 @@
 package com.alya.browser.ai
 
-import com.alya.browser.browser.ALYA_SEARCH_URL_PREFIX
 import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.ScrollDirection
 import com.alya.browser.browser.ScrollSpeed
+import com.alya.browser.browser.SearchEngineSettings
 import org.json.JSONObject
 import java.net.URI
-import java.net.URLEncoder
 
 sealed interface AiValidationResult {
     data class ValidAction(
@@ -76,9 +75,7 @@ object AiActionValidator {
                 if (query.isEmpty() || query.length > MAX_QUERY_CHARS) {
                     return AiValidationResult.Rejected("Invalid search query")
                 }
-                val destination = "$ALYA_SEARCH_URL_PREFIX${
-                    URLEncoder.encode(query, "UTF-8")
-                }"
+                val destination = SearchEngineSettings.current.searchUrl(query)
                 AiValidationResult.ValidAction(
                     action = BrowserAction.Navigate(destination),
                     spokenReply = reply.ifEmpty { "Searching for $query." },
