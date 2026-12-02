@@ -3,6 +3,8 @@ package com.alya.browser.ai
 import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.ScrollDirection
 import com.alya.browser.browser.ScrollSpeed
+import com.alya.browser.browser.SearchEngine
+import com.alya.browser.browser.SearchEngineSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +55,26 @@ class AiActionValidatorTest {
             ),
             search,
         )
+    }
+
+    @Test
+    fun searchActionUsesSelectedSearchEngine() {
+        val previous = SearchEngineSettings.current
+        try {
+            SearchEngineSettings.current = SearchEngine.GOOGLE
+            val search = AiActionValidator.validate(
+                """{"version":1,"action":"search","query":"kotlin lang"}""",
+            )
+            assertEquals(
+                AiValidationResult.ValidAction(
+                    BrowserAction.Navigate("https://www.google.com/search?q=kotlin+lang"),
+                    "Searching for kotlin lang.",
+                ),
+                search,
+            )
+        } finally {
+            SearchEngineSettings.current = previous
+        }
     }
 
     @Test
