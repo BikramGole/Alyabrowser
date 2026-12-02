@@ -5,16 +5,17 @@ Alya is an AI-powered, voice-controlled Android browser designed first for table
 ## Capabilities
 
 - Browse HTTP and HTTPS pages in isolated WebView tabs.
-- Start each new tab on a custom Alya home screen with a search field, quick links, and a shortcut into the assistant.
-- Search from the home screen or address field with DuckDuckGo by default, or enter a web address.
-- Manage tabs in a favicon-only vertical rail on wide screens and a slide-over drawer on compact widths, with new-tab and close-tab controls.
+- Start each new tab on a custom Alya home screen with engine-aware search, a six-site speed dial, and the real ALYA app logo.
+- Search from the home screen or address field with the selected engine (Google, Bing, DuckDuckGo, Yandex, Brave Search, or Ecosia; DuckDuckGo by default), or enter a web address.
+- Manage tabs in a favicon-only vertical rail at every window size, with active-tab highlighting, close controls, and a new-tab button.
 - Use back, forward, reload, stop, new tab, and close-tab controls.
 - Smooth scroll (`up`, `down`, `top`, `bottom`) and configurable-speed auto-scroll (`Slow`, `Medium`, `Fast`) via toolbar, voice, or `Ctrl+Shift+A`.
 - Keyboard shortcuts: `Ctrl+L` focus address, `Ctrl+T` new tab, `Ctrl+W` close tab, `Ctrl+R` reload, `Ctrl+Shift+A` toggle auto-scroll, `Ctrl+Shift+S` toggle AI Assistant, `Ctrl+,` open settings, and `Alt+Left/Right` history.
-- Pick an appearance theme in Settings: Midnight or Catppuccin Mocha, Macchiato, and Frappé. The choice persists across launches.
+- Pick an appearance theme in Settings: Midnight or Catppuccin Mocha, Macchiato, and Frappé, plus the search engine. Both choices persist across launches.
 - Push-to-talk speech input (`SpeechRecognizer`) with `"Hey Alya"` / `"Alya"` wake-phrase stripping and `TextToSpeech` spoken feedback toggle.
 - Adaptive AI Assistant pane (side pane on `>= 840.dp`, overlay on compact widths) supporting page summarization, translation, key-point extraction, auto-scroll, and OpenRouter-compatible models using a user-supplied runtime API key (with local preview fallback when unconfigured).
-- Adaptive dark UI with a persistent favicon rail on `>= 1200.dp`, where larger windows show more controls (forward, tagline) and compact windows fold tabs into a drawer and the assistant into a bottom sheet. A single AI entry lives in the address field; the top bar holds tabs and Settings.
+- Adaptive dark UI with a compact branded top bar (app logo, active page title, Settings), a persistent vertical favicon rail, and a forward control on wider windows. Compact windows fold the assistant into a bottom sheet. A single AI entry lives in the address field.
+- New tabs render the home surface immediately; WebView instances are created lazily on first navigation, and a branded loading surface covers first paint until content is visible to avoid a blank/black flash. New-tab icons use the dedicated `newtab.png` artwork.
 
 ## Build and Test
 
