@@ -29,6 +29,7 @@ data class BrowserTab(
     val canGoForward: Boolean = false,
     val lastError: String? = null,
     val favicon: Bitmap? = null,
+    val contentVisible: Boolean = false,
 )
 
 /** Owns independent WebView instances and their navigation state for each tab. */
@@ -72,7 +73,6 @@ class BrowserSessionHost(context: Context) {
         val id = nextId++
         tabs = tabs + BrowserTab(id)
         activeTabId = id
-        createWebView(id)
         return id
     }
 
@@ -90,7 +90,6 @@ class BrowserSessionHost(context: Context) {
             webViews.remove(onlyId)?.destroy()
             tabs = listOf(BrowserTab(onlyId))
             activeTabId = onlyId
-            createWebView(onlyId)
             return
         }
 
@@ -115,24 +114,38 @@ class BrowserSessionHost(context: Context) {
         val uri = Uri.parse(destination)
         if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
         if (id == activeTabId) stopAutoScroll()
-        update(id) { it.copy(lastError = null) }
+        update(id) {
+            it.copy(
+                url = uri.toString(),
+                title = hostFor(uri.toString()),
+                loading = true,
+                progress = 0,
+                lastError = null,
+                contentVisible = false,
+            )
+        }
         webViewFor(id).loadUrl(uri.toString())
     }
 
     fun goBack(id: Long) {
         if (id == activeTabId) stopAutoScroll()
-        webViews[id]?.takeIf(WebView::canGoBack)?.goBack()
+        val view = webViews[id]?.takeIf(WebView::canGoBack) ?: return
+        update(id) { it.copy(loading = true, progress = 0, contentVisible = false) }
+        view.goBack()
     }
 
     fun goForward(id: Long) {
         if (id == activeTabId) stopAutoScroll()
-        webViews[id]?.takeIf(WebView::canGoForward)?.goForward()
+        val view = webViews[id]?.takeIf(WebView::canGoForward) ?: return
+        update(id) { it.copy(loading = true, progress = 0, contentVisible = false) }
+        view.goForward()
     }
 
     fun reload(id: Long) {
         if (id == activeTabId) stopAutoScroll()
-        update(id) { it.copy(lastError = null) }
-        webViews[id]?.reload()
+        val view = webViews[id] ?: return
+        update(id) { it.copy(lastError = null, loading = true, progress = 0, contentVisible = false) }
+        view.reload()
     }
 
     fun stopLoading(id: Long) {
@@ -249,8 +262,13 @@ class BrowserSessionHost(context: Context) {
                             progress = 0,
                             lastError = null,
                             favicon = null,
+                            contentVisible = false,
                         )
                     }
+                }
+
+                override fun onPageCommitVisible(view: WebView, url: String?) {
+                    update(id) { it.copy(contentVisible = true) }
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
@@ -262,6 +280,7 @@ class BrowserSessionHost(context: Context) {
                             progress = 100,
                             canGoBack = view.canGoBack(),
                             canGoForward = view.canGoForward(),
+                            contentVisible = true,
                         )
                     }
                 }
