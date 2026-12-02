@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -31,6 +32,7 @@ data class AlyaPalette(
     val teal: Color,
     val success: Color,
     val danger: Color,
+    val isLight: Boolean = false,
 )
 
 enum class AlyaPaletteId(val label: String, val blurb: String) {
@@ -38,6 +40,7 @@ enum class AlyaPaletteId(val label: String, val blurb: String) {
     MOCHA("Catppuccin Mocha", "Soft pastels on dark espresso"),
     MACCHIATO("Catppuccin Macchiato", "Muted violet with peach accents"),
     FRAPPE("Catppuccin Frappé", "Cool slate with warm tones"),
+    LIGHT("Daylight", "Warm paper with terracotta accents"),
 }
 
 val AlyaPaletteId.palette: AlyaPalette
@@ -96,6 +99,21 @@ val AlyaPaletteId.palette: AlyaPalette
             teal = Color(0xFF81C8BE),
             success = Color(0xFFA6D189),
             danger = Color(0xFFE78284),
+        )
+
+        AlyaPaletteId.LIGHT -> AlyaPalette(
+            ink = Color(0xFFF6F3EC),
+            panel = Color(0xFFFFFFFF),
+            elevated = Color(0xFFEFEAE0),
+            surface2 = Color(0xFFE3DCCE),
+            border = Color(0xFFD5CCBB),
+            textPrime = Color(0xFF17191D),
+            muted = Color(0xFF5E6673),
+            accent = Color(0xFFC2571F),
+            teal = Color(0xFF2C7A78),
+            success = Color(0xFF1D7A4B),
+            danger = Color(0xFFB33535),
+            isLight = true,
         )
     }
 
@@ -193,22 +211,41 @@ fun AlyaTheme(
 ) {
     val palette = paletteId.palette
     val scheme = remember(palette) {
-        darkColorScheme(
-            primary = palette.accent,
-            onPrimary = Color(0xFF2A140A),
-            secondary = palette.teal,
-            onSecondary = Color(0xFF0C1A1A),
-            background = palette.ink,
-            onBackground = palette.textPrime,
-            surface = palette.panel,
-            onSurface = palette.textPrime,
-            surfaceVariant = palette.elevated,
-            onSurfaceVariant = palette.muted,
-            outline = palette.border,
-            outlineVariant = palette.surface2,
-            error = palette.danger,
-            onError = Color(0xFF2A0A0A),
-        )
+        if (palette.isLight) {
+            lightColorScheme(
+                primary = palette.accent,
+                onPrimary = Color(0xFFFFFFFF),
+                secondary = palette.teal,
+                onSecondary = Color(0xFFFFFFFF),
+                background = palette.ink,
+                onBackground = palette.textPrime,
+                surface = palette.panel,
+                onSurface = palette.textPrime,
+                surfaceVariant = palette.elevated,
+                onSurfaceVariant = palette.muted,
+                outline = palette.border,
+                outlineVariant = palette.surface2,
+                error = palette.danger,
+                onError = Color(0xFFFFFFFF),
+            )
+        } else {
+            darkColorScheme(
+                primary = palette.accent,
+                onPrimary = Color(0xFF2A140A),
+                secondary = palette.teal,
+                onSecondary = Color(0xFF0C1A1A),
+                background = palette.ink,
+                onBackground = palette.textPrime,
+                surface = palette.panel,
+                onSurface = palette.textPrime,
+                surfaceVariant = palette.elevated,
+                onSurfaceVariant = palette.muted,
+                outline = palette.border,
+                outlineVariant = palette.surface2,
+                error = palette.danger,
+                onError = Color(0xFF2A0A0A),
+            )
+        }
     }
     CompositionLocalProvider(LocalAlyaPalette provides palette) {
         MaterialTheme(
