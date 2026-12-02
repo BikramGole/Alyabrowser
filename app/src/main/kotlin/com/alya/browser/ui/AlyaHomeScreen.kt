@@ -1,6 +1,11 @@
 package com.alya.browser.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,9 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,11 +39,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -49,8 +55,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.alya.browser.R
+import com.alya.browser.browser.SearchEngine
 import com.alya.browser.ui.theme.AlyaAccent
-import com.alya.browser.ui.theme.AlyaAccentSoft
 import com.alya.browser.ui.theme.AlyaBorder
 import com.alya.browser.ui.theme.AlyaElevated
 import com.alya.browser.ui.theme.AlyaInk
@@ -59,26 +66,26 @@ import com.alya.browser.ui.theme.AlyaTextPrime
 
 private data class HomeShortcut(
     val label: String,
-    val host: String,
+    val purpose: String,
     val url: String,
-    val mark: String,
+    val iconRes: Int,
 )
 
 private val homeShortcuts = listOf(
-    HomeShortcut("GitHub", "github.com", "https://github.com", "GH"),
-    HomeShortcut("YouTube", "youtube.com", "https://youtube.com", "YT"),
-    HomeShortcut("Wikipedia", "wikipedia.org", "https://wikipedia.org", "W"),
-    HomeShortcut("Reddit", "reddit.com", "https://reddit.com", "R"),
-    HomeShortcut("Hacker News", "news.ycombinator.com", "https://news.ycombinator.com", "HN"),
-    HomeShortcut("DuckDuckGo", "duckduckgo.com", "https://duckduckgo.com", "DDG"),
+    HomeShortcut("ChatGPT", "AI assistant", "https://chatgpt.com/", R.drawable.ic_brand_chatgpt),
+    HomeShortcut("YouTube", "Video & learning", "https://youtube.com/", R.drawable.ic_brand_youtube),
+    HomeShortcut("GitHub", "Development", "https://github.com/", R.drawable.ic_brand_github),
+    HomeShortcut("Reddit", "Communities", "https://reddit.com/", R.drawable.ic_brand_reddit),
+    HomeShortcut("Yandex", "Search engine", "https://yandex.com/", R.drawable.ic_brand_yandex),
+    HomeShortcut("Abyssal", "Personal site", "https://abyssal-oath.vercel.app/", R.drawable.ic_brand_abyssal),
 )
 
 @Composable
 fun AlyaHomeScreen(
     modifier: Modifier = Modifier,
+    searchEngine: SearchEngine,
     onSearch: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
-    onOpenAssistant: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
@@ -96,85 +103,53 @@ fun AlyaHomeScreen(
             .background(AlyaInk)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        AlyaAccent.copy(alpha = 0.07f),
-                        AlyaInk,
-                        AlyaInk,
-                    ),
+                    0f to Color(0xFF3A2A4D).copy(alpha = 0.45f),
+                    0.38f to AlyaInk,
+                    1f to AlyaInk,
                 ),
             ),
     ) {
-        val wide = maxWidth >= 760.dp
-        val horizontalPadding = if (wide) 40.dp else 20.dp
-        val topSpace = if (maxHeight >= 620.dp) 48.dp else 8.dp
-        val columns = if (maxWidth >= 620.dp) 3 else 2
-        val contentWidth = if (wide) 680.dp else maxWidth
+        val compact = maxHeight < 620.dp
+        val horizontalPadding = if (maxWidth >= 760.dp) 40.dp else 20.dp
+        val topSpace = if (compact) 10.dp else 36.dp
+        val columns = if (maxWidth >= 340.dp) 3 else 2
+        val contentWidth = if (maxWidth >= 760.dp) 660.dp else maxWidth
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = horizontalPadding, vertical = 20.dp),
+                .padding(horizontal = horizontalPadding, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(topSpace))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(AlyaAccent, RoundedCornerShape(13.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "A",
-                        color = AlyaInk,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                }
-                Text(
-                    "Alya",
-                    color = AlyaTextPrime,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                )
-            }
+            AppLogo(size = if (compact) 56.dp else 72.dp, cornerRadius = 18.dp)
 
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "The web, with a voice.",
-                color = AlyaMuted,
-                fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
 
             Surface(
                 color = AlyaElevated,
                 shape = RoundedCornerShape(16.dp),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (focused) AlyaAccent.copy(alpha = 0.8f) else AlyaBorder.copy(alpha = 0.8f),
+                    if (focused) AlyaAccent.copy(alpha = 0.8f) else AlyaBorder.copy(alpha = 0.55f),
                 ),
                 modifier = Modifier
                     .widthIn(max = 620.dp)
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(52.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        Icons.Rounded.Search,
+                    Image(
+                        painter = painterResource(searchEngine.iconRes),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = if (focused) AlyaAccent else AlyaMuted,
+                        contentScale = ContentScale.Fit,
                     )
                     BasicTextField(
                         value = query,
@@ -199,9 +174,9 @@ fun AlyaHomeScreen(
                             Box {
                                 if (query.isEmpty()) {
                                     Text(
-                                        "Search the web or enter an address",
+                                        "Search ${searchEngine.label} or enter address",
                                         color = AlyaMuted.copy(alpha = 0.8f),
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -245,18 +220,19 @@ fun AlyaHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(if (compact) 18.dp else 26.dp))
 
             Column(
                 modifier = Modifier.widthIn(max = contentWidth).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "START HERE",
+                    "SHORTCUTS",
                     color = AlyaMuted,
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.2.sp,
+                    letterSpacing = 1.4.sp,
+                    modifier = Modifier.padding(start = 2.dp),
                 )
                 homeShortcuts.chunked(columns).forEach { rowItems ->
                     Row(
@@ -277,76 +253,25 @@ fun AlyaHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
 
-            Surface(
-                color = AlyaElevated,
-                shape = RoundedCornerShape(16.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AlyaBorder.copy(alpha = 0.7f)),
-                modifier = Modifier.widthIn(max = contentWidth).fillMaxWidth(),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(AlyaAccentSoft, RoundedCornerShape(11.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp),
-                            tint = AlyaAccent,
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Alya assistant",
-                            color = AlyaTextPrime,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "Summaries, key points, and answers for the page in front of you.",
-                            color = AlyaMuted,
-                            fontSize = 10.5.sp,
-                            lineHeight = 15.sp,
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Surface(
-                        onClick = onOpenAssistant,
-                        color = AlyaAccentSoft,
-                        shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, AlyaAccent.copy(alpha = 0.5f)),
-                        modifier = Modifier.height(34.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "Open",
-                                color = AlyaAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
+                Image(
+                    painter = painterResource(searchEngine.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    contentScale = ContentScale.Fit,
+                )
+                Text(
+                    "${searchEngine.label} · Private by default",
+                    color = AlyaMuted.copy(alpha = 0.7f),
+                    fontSize = 10.sp,
+                )
             }
-
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "Private by default · DuckDuckGo search",
-                color = AlyaMuted.copy(alpha = 0.7f),
-                fontSize = 10.sp,
-            )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -357,48 +282,56 @@ private fun QuickLinkTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(90),
+        label = "shortcutPress",
+    )
+
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         color = AlyaElevated,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AlyaBorder.copy(alpha = 0.65f)),
-        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier
+            .height(110.dp)
+            .scale(scale),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
             Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .background(AlyaAccentSoft, RoundedCornerShape(9.dp)),
+                modifier = Modifier.size(34.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    shortcut.mark,
-                    color = AlyaAccent,
-                    fontSize = if (shortcut.mark.length > 1) 9.sp else 13.sp,
-                    fontWeight = FontWeight.Bold,
+                Image(
+                    painter = painterResource(shortcut.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                    contentScale = ContentScale.Fit,
                 )
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    shortcut.label,
-                    color = AlyaTextPrime,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    shortcut.host,
-                    color = AlyaMuted,
-                    fontSize = 9.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Spacer(Modifier.height(7.dp))
+            Text(
+                shortcut.label,
+                color = AlyaTextPrime,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                shortcut.purpose,
+                color = AlyaMuted,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
