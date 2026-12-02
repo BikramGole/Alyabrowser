@@ -26,6 +26,7 @@ import com.alya.browser.ai.OpenRouterClient
 import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.BrowserSessionHost
+import com.alya.browser.browser.BrowsingHistory
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.browser.SearchEngineSettings
 import com.alya.browser.ui.AssistantEntry
@@ -87,13 +88,15 @@ private fun AlyaBrowser(
     onSearchEngineChange: (SearchEngine) -> Unit,
 ) {
     SideEffect { SearchEngineSettings.current = searchEngine }
-    val browser = remember(activity) { BrowserSessionHost(activity) }
-    val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
-    val scope = rememberCoroutineScope()
-
     val prefs = remember(activity) {
         activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
+    val history = remember(prefs) { BrowsingHistory(prefs) }
+    val browser = remember(activity, history) {
+        BrowserSessionHost(activity) { url, title -> history.record(url, title) }
+    }
+    val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
+    val scope = rememberCoroutineScope()
     var aiConfig by remember {
         mutableStateOf(
             AiConfig(
@@ -239,6 +242,8 @@ private fun AlyaBrowser(
         onPaletteChange = onPaletteChange,
         searchEngine = searchEngine,
         onSearchEngineChange = onSearchEngineChange,
+        historyEntries = history.entries,
+        onClearHistory = history::clear,
         voiceStatus = voiceUi.statusText,
         isListening = voiceUi.isListening,
         isSpeaking = voiceUi.isSpeaking,
