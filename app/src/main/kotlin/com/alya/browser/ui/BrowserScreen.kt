@@ -64,10 +64,13 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
@@ -80,6 +83,8 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.Translate
@@ -140,7 +145,10 @@ import androidx.compose.ui.zIndex
 import com.alya.browser.ai.AiConfig
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowserTab
+import com.alya.browser.browser.BookmarkEntry
+import com.alya.browser.browser.DownloadEntry
 import com.alya.browser.browser.HistoryEntry
+import com.alya.browser.browser.HomeLink
 import com.alya.browser.browser.ScrollSpeed
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.ui.theme.AlyaAccent
@@ -181,6 +189,16 @@ fun BrowserScreen(
     onSearchEngineChange: (SearchEngine) -> Unit,
     historyEntries: List<HistoryEntry>,
     onClearHistory: () -> Unit,
+    bookmarkEntries: List<BookmarkEntry>,
+    onToggleBookmark: (String, String) -> Unit,
+    onRemoveBookmark: (String) -> Unit,
+    onClearBookmarks: () -> Unit,
+    downloadEntries: List<DownloadEntry>,
+    onClearDownloads: () -> Unit,
+    homeLinks: List<HomeLink>,
+    onAddHomeLink: (String, String) -> Boolean,
+    onRemoveHomeLink: (String) -> Unit,
+    onResetHomeLinks: () -> Unit,
     voiceStatus: String,
     isListening: Boolean,
     isSpeaking: Boolean,
@@ -201,6 +219,8 @@ fun BrowserScreen(
     onSaveAiConfig: (AiConfig) -> Unit,
     sidebarExpanded: Boolean,
     onSidebarExpandedChange: (Boolean) -> Unit,
+    tabLayout: TabLayout,
+    onTabLayoutChange: (TabLayout) -> Unit,
 ) {
     val activeTab = browser.activeTab
     val activeId = browser.activeTabId
@@ -212,9 +232,17 @@ fun BrowserScreen(
     var showAssistant by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showBookmarks by rememberSaveable { mutableStateOf(false) }
+    var showDownloads by rememberSaveable { mutableStateOf(false) }
+    var showHomeCustomize by rememberSaveable { mutableStateOf(false) }
+    var showExtensions by rememberSaveable { mutableStateOf(false) }
+    var showReader by rememberSaveable { mutableStateOf(false) }
+    var readerContent by remember { mutableStateOf<String?>(null) }
+    var readerLoading by remember { mutableStateOf(false) }
     var compactSidebarOpen by rememberSaveable { mutableStateOf(false) }
     val compactWindow = LocalConfiguration.current.screenWidthDp < 600
     val isHome = activeTab?.url.isNullOrBlank()
+    val isCurrentBookmarked = bookmarkEntries.any { it.url == activeTab?.url }
 
     LaunchedEffect(activeTab?.url, isEditingAddress) {
         if (!isEditingAddress) address = activeTab?.url.orEmpty()
@@ -228,6 +256,24 @@ fun BrowserScreen(
         isEditingAddress = false
         keyboard?.hide()
         onSubmit(address)
+    }
+
+    fun loadReader() {
+        readerContent = null
+        readerLoading = true
+        browser.extractVisiblePageText(activeId, maxChars = 12000) { text ->
+            readerContent = text
+            readerLoading = false
+        }
+    }
+
+    fun openReader() {
+        showAssistant = false
+        showSettings = false
+        showHistory = false
+        showExtensions = false
+        showReader = true
+        loadReader()
     }
 
     BoxWithConstraints(
@@ -266,7 +312,10 @@ fun BrowserScreen(
                     }
                     event.isCtrlPressed && event.key == Key.Comma -> {
                         showSettings = !showSettings
-                        if (showSettings) showHistory = false
+                        if (showSettings) {
+                            showHistory = false
+                            showExtensions = false
+                        }
                         true
                     }
                     event.isCtrlPressed && event.key == Key.H -> {
@@ -274,12 +323,40 @@ fun BrowserScreen(
                         if (showHistory) showSettings = false
                         true
                     }
+                    event.isCtrlPressed && event.isShiftPressed && event.key == Key.D -> {
+                        showBookmarks = !showBookmarks
+                        if (showBookmarks) {
+                            showSettings = false
+                            showHistory = false
+                            showExtensions = false
+                        }
+                        true
+                    }
+                    event.isCtrlPressed && event.key == Key.D -> {
+                        val tab = activeTab
+                        if (!tab?.url.isNullOrBlank()) {
+                            onToggleBookmark(tab.url, tab.title)
+                        }
+                        true
+                    }
+                    event.isCtrlPressed && event.key == Key.J -> {
+                        showDownloads = !showDownloads
+                        if (showDownloads) {
+                            showSettings = false
+                            showHistory = false
+                            showBookmarks = false
+                            showExtensions = false
+                        }
+                        true
+                    }
                     event.isCtrlPressed && event.isShiftPressed && event.key == Key.N -> {
                         browser.openTab(incognito = true)
                         true
                     }
                     event.isCtrlPressed && event.key == Key.B -> {
-                        if (compactWindow) {
+                        if (tabLayout == TabLayout.TOP) {
+                            onTabLayoutChange(TabLayout.SIDEBAR)
+                        } else if (compactWindow) {
                             compactSidebarOpen = !compactSidebarOpen
                             if (compactSidebarOpen) showAssistant = false
                         } else {
@@ -314,6 +391,11 @@ fun BrowserScreen(
         BackHandler(enabled = compactSidebarOpen) { compactSidebarOpen = false }
         BackHandler(enabled = showSettings) { showSettings = false }
         BackHandler(enabled = showHistory) { showHistory = false }
+        BackHandler(enabled = showBookmarks) { showBookmarks = false }
+        BackHandler(enabled = showDownloads) { showDownloads = false }
+        BackHandler(enabled = showHomeCustomize) { showHomeCustomize = false }
+        BackHandler(enabled = showExtensions) { showExtensions = false }
+        BackHandler(enabled = showReader) { showReader = false }
         BackHandler(enabled = showAssistant) { showAssistant = false }
 
         val assistantPane: @Composable (Modifier) -> Unit = { modifier ->
@@ -375,13 +457,46 @@ fun BrowserScreen(
                 onOpenHistory = {
                     showAssistant = false
                     showSettings = false
+                    showExtensions = false
+                    showBookmarks = false
                     showHistory = true
+                },
+                isBookmarked = isCurrentBookmarked,
+                onToggleBookmark = {
+                    val tab = activeTab
+                    if (!tab?.url.isNullOrBlank()) {
+                        onToggleBookmark(tab.url, tab.title)
+                    }
+                },
+                onOpenBookmarks = {
+                    showAssistant = false
+                    showHistory = false
+                    showSettings = false
+                    showExtensions = false
+                    showDownloads = false
+                    showBookmarks = true
+                },
+                onOpenDownloads = {
+                    showAssistant = false
+                    showHistory = false
+                    showBookmarks = false
+                    showSettings = false
+                    showExtensions = false
+                    showDownloads = true
                 },
                 onOpenSettings = {
                     showAssistant = false
                     showHistory = false
+                    showExtensions = false
                     showSettings = true
                 },
+                onOpenExtensions = {
+                    showAssistant = false
+                    showHistory = false
+                    showSettings = false
+                    showExtensions = true
+                },
+                onOpenReader = { openReader() },
                 onNewIncognitoTab = { browser.openTab(incognito = true) },
                 onToggleLightTheme = {
                     onPaletteChange(
@@ -394,26 +509,38 @@ fun BrowserScreen(
                 },
             )
 
+            if (tabLayout == TabLayout.TOP) {
+                HorizontalTabStrip(
+                    tabs = browser.tabs,
+                    activeId = activeId,
+                    onSelect = browser::selectTab,
+                    onClose = browser::closeTab,
+                    onNewTab = { browser.openTab() },
+                )
+            }
+
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Row(Modifier.fillMaxSize()) {
-                    VerticalTabRail(
-                        tabs = browser.tabs,
-                        activeId = activeId,
-                        expanded = if (compactTabs) false else sidebarExpanded,
-                        compact = compactTabs,
-                        overlay = false,
-                        onSelect = browser::selectTab,
-                        onClose = browser::closeTab,
-                        onNewTab = { browser.openTab() },
-                        onToggleExpanded = {
-                            if (compactTabs) {
-                                compactSidebarOpen = true
-                                showAssistant = false
-                            } else {
-                                onSidebarExpandedChange(!sidebarExpanded)
-                            }
-                        },
-                    )
+                    if (tabLayout == TabLayout.SIDEBAR) {
+                        VerticalTabRail(
+                            tabs = browser.tabs,
+                            activeId = activeId,
+                            expanded = if (compactTabs) false else sidebarExpanded,
+                            compact = compactTabs,
+                            overlay = false,
+                            onSelect = browser::selectTab,
+                            onClose = browser::closeTab,
+                            onNewTab = { browser.openTab() },
+                            onToggleExpanded = {
+                                if (compactTabs) {
+                                    compactSidebarOpen = true
+                                    showAssistant = false
+                                } else {
+                                    onSidebarExpandedChange(!sidebarExpanded)
+                                }
+                            },
+                        )
+                    }
 
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         FramedContent(
@@ -428,6 +555,8 @@ fun BrowserScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     searchEngine = searchEngine,
                                     incognito = activeTab?.incognito == true,
+                                    links = homeLinks,
+                                    onEditHome = { showHomeCustomize = true },
                                     onSearch = { query ->
                                         if (query.isNotBlank()) {
                                             isEditingAddress = false
@@ -501,7 +630,7 @@ fun BrowserScreen(
                     }
                 }
 
-                if (compactTabs && compactSidebarOpen) {
+                if (compactTabs && tabLayout == TabLayout.SIDEBAR && compactSidebarOpen) {
                     val scrimInteraction = remember { MutableInteractionSource() }
                     Box(
                         Modifier
@@ -544,7 +673,15 @@ fun BrowserScreen(
             onPaletteChange = onPaletteChange,
             searchEngine = searchEngine,
             onSearchEngineChange = onSearchEngineChange,
+            tabLayout = tabLayout,
+            onTabLayoutChange = onTabLayoutChange,
             onDismiss = { showSettings = false },
+        )
+
+        ExtensionsOverlay(
+            visible = showExtensions,
+            browser = browser,
+            onDismiss = { showExtensions = false },
         )
 
         HistoryOverlay(
@@ -556,6 +693,44 @@ fun BrowserScreen(
             },
             onClear = onClearHistory,
             onDismiss = { showHistory = false },
+        )
+
+        BookmarksOverlay(
+            visible = showBookmarks,
+            entries = bookmarkEntries,
+            onOpen = { entry ->
+                showBookmarks = false
+                browser.navigate(activeId, entry.url)
+            },
+            onRemove = onRemoveBookmark,
+            onClear = onClearBookmarks,
+            onDismiss = { showBookmarks = false },
+        )
+
+        DownloadsOverlay(
+            visible = showDownloads,
+            entries = downloadEntries,
+            onClearFinished = onClearDownloads,
+            onDismiss = { showDownloads = false },
+        )
+
+        HomeCustomizeOverlay(
+            visible = showHomeCustomize,
+            links = homeLinks,
+            onAdd = onAddHomeLink,
+            onRemove = onRemoveHomeLink,
+            onReset = onResetHomeLinks,
+            onDismiss = { showHomeCustomize = false },
+        )
+
+        ReaderOverlay(
+            visible = showReader,
+            title = activeTab?.title.orEmpty(),
+            url = activeTab?.url.orEmpty(),
+            content = readerContent,
+            loading = readerLoading,
+            onRetry = { loadReader() },
+            onDismiss = { showReader = false },
         )
     }
 }
@@ -584,7 +759,13 @@ private fun AddressToolbar(
     onVoiceClick: () -> Unit,
     onAssistantClick: () -> Unit,
     onOpenHistory: () -> Unit,
+    isBookmarked: Boolean,
+    onToggleBookmark: () -> Unit,
+    onOpenBookmarks: () -> Unit,
+    onOpenDownloads: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenExtensions: () -> Unit,
+    onOpenReader: () -> Unit,
     onNewIncognitoTab: () -> Unit,
     onToggleLightTheme: () -> Unit,
 ) {
@@ -717,6 +898,50 @@ private fun AddressToolbar(
                         onOpenHistory()
                     },
                 )
+                if (!activeTab?.url.isNullOrBlank()) {
+                    BrowserMenuItem(
+                        icon = if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        label = if (isBookmarked) "Remove bookmark" else "Bookmark this page",
+                        onClick = {
+                            menuExpanded = false
+                            onToggleBookmark()
+                        },
+                    )
+                }
+                BrowserMenuItem(
+                    icon = Icons.Rounded.Bookmark,
+                    label = "Bookmarks",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenBookmarks()
+                    },
+                )
+                BrowserMenuItem(
+                    icon = Icons.Rounded.Download,
+                    label = "Downloads",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenDownloads()
+                    },
+                )
+                BrowserMenuItem(
+                    icon = Icons.Rounded.Extension,
+                    label = "Extensions",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenExtensions()
+                    },
+                )
+                if (!activeTab?.url.isNullOrBlank()) {
+                    BrowserMenuItem(
+                        icon = Icons.Rounded.AutoMode,
+                        label = "Reader view",
+                        onClick = {
+                            menuExpanded = false
+                            onOpenReader()
+                        },
+                    )
+                }
                 BrowserMenuItem(
                     icon = Icons.Rounded.Settings,
                     label = "Settings",
@@ -1038,9 +1263,9 @@ private fun WebContent(browser: BrowserSessionHost, activeId: Long, modifier: Mo
     Box(modifier.background(Color.White)) {
         key(activeId) {
             AndroidView(
-                factory = { browser.webViewFor(activeId) },
+                factory = { browser.browserViewFor(activeId) },
                 modifier = Modifier.fillMaxSize(),
-                onRelease = { browser.detachWebView(activeId) },
+                onRelease = { browser.detachView(activeId) },
             )
         }
     }
