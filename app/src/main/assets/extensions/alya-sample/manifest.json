@@ -1,0 +1,24 @@
+{
+  "manifest_version": 2,
+  "name": "Alya Sample Extension",
+  "version": "1.0",
+  "description": "Demonstrates that Alya can load and run a WebExtension.",
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "alya-sample@alya.browser",
+      "strict_min_version": "115.0"
+    }
+  }
+}
