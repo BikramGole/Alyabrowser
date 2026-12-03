@@ -4,19 +4,23 @@ Alya is an AI-powered, voice-controlled Android browser designed first for table
 
 ## Capabilities
 
-- Browse HTTP and HTTPS pages in isolated WebView tabs.
-- Start each new tab on a custom Alya home screen with engine-aware search, a six-site speed dial, and the real ALYA app logo.
+- Browse HTTP and HTTPS pages in isolated GeckoView sessions.
+- Start each new tab on a custom Alya home screen with engine-aware search, a configurable shortcut grid, and the real ALYA app logo. Edit the grid to add, remove, or restore shortcut tiles; unknown sites use a globe glyph.
 - Search from the home screen or address field with the selected engine (Google, Bing, DuckDuckGo, Yandex, Brave Search, or Ecosia; DuckDuckGo by default), or enter a web address.
-- Manage tabs in a collapsible vertical sidebar: an expanded list with favicons, titles, hosts, incognito marks, and close controls on wide windows, and a compact rail that opens a scrim-backed overlay on phones. The active tab is highlighted, and a new-tab action sits in the footer.
-- Use back, forward, reload, stop, new tab, and close-tab controls.
+- Manage tabs in either a collapsible vertical sidebar or a horizontal top tab strip, switchable in Settings and persisted across launches. The sidebar shows favicons, titles, hosts, incognito marks, and close controls on wide windows, and a compact rail that opens a scrim-backed overlay on phones. The top strip keeps chips in view and scrolls to the active tab.
+- Use back, forward, reload, stop, new tab, close-tab, reader view, and download controls.
+- Reader view extracts the current page into a clean, scrollable overlay with independent light/dark reading controls. Web pages follow the app theme through `prefers-color-scheme`.
+- Save and reopen bookmarks, browse recorded history, and manage downloads with live progress. Downloads are stored in the app's external files directory.
+- Install, enable, disable, and remove signed Firefox-compatible WebExtensions (`.xpi`) or the bundled sample; extension install prompts are gated by an explicit user action.
 - Smooth scroll (`up`, `down`, `top`, `bottom`) and configurable-speed auto-scroll (`Slow`, `Medium`, `Fast`) via toolbar, voice, or `Ctrl+Shift+A`.
-- Keyboard shortcuts: `Ctrl+L` focus address, `Ctrl+T` new tab, `Ctrl+Shift+N` new incognito tab, `Ctrl+W` close tab (activates the most recently used tab), `Ctrl+R` reload, `Ctrl+H` history, `Ctrl+B` toggle the tab sidebar, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, `Ctrl+Shift+A` toggle auto-scroll, `Ctrl+Shift+S` toggle AI Assistant, `Ctrl+,` open settings, and `Alt+Left/Right` navigation.
-- Browse history recorded per successful page load, with a History panel to reopen or clear entries. Incognito tabs are excluded from history and marked in the address field and tab rail.
-- Pick an appearance theme in Settings: Midnight, Catppuccin Mocha, Macchiato, Frappé, or Daylight (light), plus the search engine. Both choices persist across launches.
+- Keyboard shortcuts: `Ctrl+L` focus address, `Ctrl+T` new tab, `Ctrl+Shift+N` new incognito tab, `Ctrl+W` close tab (activates the most recently used tab), `Ctrl+R` reload, `Ctrl+H` history, `Ctrl+Shift+D` bookmarks, `Ctrl+D` toggle the current bookmark, `Ctrl+J` downloads, `Ctrl+B` toggle the tab bar, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, `Ctrl+Shift+A` toggle auto-scroll, `Ctrl+Shift+S` toggle AI Assistant, `Ctrl+,` open settings, and `Alt+Left/Right` navigation.
+- Browse history recorded per successful page load, with a History panel to reopen or clear entries. Incognito tabs are excluded from history and use GeckoView private sessions.
+- Pick an appearance theme in Settings: Midnight, Catppuccin Mocha, Macchiato, Frappé, or Daylight (light), plus the search engine and tab layout. All choices persist across launches.
 - Push-to-talk speech input (`SpeechRecognizer`) with `"Hey Alya"` / `"Alya"` wake-phrase stripping and `TextToSpeech` spoken feedback toggle.
 - Adaptive AI Assistant pane (side pane on `>= 840.dp`, overlay on compact widths) supporting page summarization, translation, key-point extraction, auto-scroll, and OpenRouter-compatible models using a user-supplied runtime API key (with local preview fallback when unconfigured).
-- Adaptive UI without a branded top bar: the address toolbar carries a triple-dot menu for a new incognito tab, History, Settings, and the light-theme toggle, alongside a collapsible vertical tab sidebar and a forward control on wider windows. Pages and the home surface render inside a rounded, inset frame. Compact windows collapse the sidebar to an icon rail, open the expanded tab list as a scrim-backed overlay, and fold the assistant into a bottom sheet. A single AI entry lives in the address field.
-- New tabs render the home surface immediately; WebView instances are created lazily on first navigation. The WebView uses a white page canvas while the first paint arrives, and the address field shows a loading spinner plus a progress line, matching standard browser loading behavior. New-tab icons use the dedicated `newtab.png` artwork, and the speed dial swaps in dark brand marks for ChatGPT and GitHub on the light theme.
+- Adaptive UI without a branded top bar: the address toolbar carries a triple-dot menu for a new incognito tab, History, Bookmarks, Downloads, Extensions, Reader view, Settings, and the light-theme toggle, alongside a tab rail or top tab strip and a forward control on wider windows. Pages and the home surface render inside a rounded, inset frame. Compact windows collapse the sidebar to an icon rail, open the expanded tab list as a scrim-backed overlay, and fold the assistant into a bottom sheet. A single AI entry lives in the address field.
+- New tabs render the home surface immediately; GeckoView sessions are created lazily on first navigation. The page surface uses a white canvas while the first paint arrives, and the address field shows a loading spinner plus a progress line, matching standard browser loading behavior. New-tab icons use the dedicated `newtab.png` artwork, and the shortcut grid swaps in dark brand marks for ChatGPT and GitHub on the light theme.
+- Strict Enhanced Tracking Protection, first-party cookie isolation, and GeckoView's built-in disconnector lists block ads and cross-site trackers without a separate blocklist download. Extension installs require an explicit user action, optional permissions are denied, and release builds keep signature enforcement.
 
 ## Build and Test
 
