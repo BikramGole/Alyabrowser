@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -27,10 +28,15 @@ import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowsingHistory
+import com.alya.browser.browser.Bookmarks
+import com.alya.browser.browser.Downloads
+import com.alya.browser.browser.HomeLinks
+import com.alya.browser.browser.AlyaGeckoRuntime
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.browser.SearchEngineSettings
 import com.alya.browser.ui.AssistantEntry
 import com.alya.browser.ui.BrowserScreen
+import com.alya.browser.ui.TabLayout
 import com.alya.browser.ui.theme.AlyaPaletteId
 import com.alya.browser.ui.theme.AlyaTheme
 import com.alya.browser.voice.SpeechSpeed
@@ -79,6 +85,7 @@ private const val KEY_MODEL = "openrouter_model"
 private const val KEY_THEME = "theme_palette"
 private const val KEY_SEARCH_ENGINE = "search_engine"
 private const val KEY_SIDEBAR_EXPANDED = "sidebar_expanded"
+private const val KEY_TAB_LAYOUT = "tab_layout"
 
 @Composable
 private fun AlyaBrowser(
@@ -93,8 +100,18 @@ private fun AlyaBrowser(
         activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
     val history = remember(prefs) { BrowsingHistory(prefs) }
-    val browser = remember(activity, history) {
-        BrowserSessionHost(activity) { url, title -> history.record(url, title) }
+    val bookmarks = remember(prefs) { Bookmarks(prefs) }
+    val homeLinks = remember(prefs) { HomeLinks(prefs) }
+    val downloads = remember(activity) { Downloads(activity) }
+    val browser = remember(activity, history, downloads) {
+        BrowserSessionHost(
+            activity,
+            onPageVisited = { url, title -> history.record(url, title) },
+            onDownload = downloads::enqueue,
+        )
+    }
+    LaunchedEffect(paletteId) {
+        AlyaGeckoRuntime.setPreferredColorScheme(paletteId == AlyaPaletteId.LIGHT)
     }
     var sidebarExpanded by remember {
         mutableStateOf(
@@ -103,6 +120,9 @@ private fun AlyaBrowser(
                 activity.resources.configuration.screenWidthDp >= 600,
             ),
         )
+    }
+    var tabLayout by remember {
+        mutableStateOf(TabLayout.fromId(prefs.getString(KEY_TAB_LAYOUT, null)))
     }
     val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
     val scope = rememberCoroutineScope()
@@ -253,6 +273,16 @@ private fun AlyaBrowser(
         onSearchEngineChange = onSearchEngineChange,
         historyEntries = history.entries,
         onClearHistory = history::clear,
+        bookmarkEntries = bookmarks.entries,
+        onToggleBookmark = { url, title -> bookmarks.toggle(url, title) },
+        onRemoveBookmark = bookmarks::remove,
+        onClearBookmarks = bookmarks::clear,
+        downloadEntries = downloads.entries,
+        onClearDownloads = downloads::clearFinished,
+        homeLinks = homeLinks.entries,
+        onAddHomeLink = homeLinks::add,
+        onRemoveHomeLink = homeLinks::remove,
+        onResetHomeLinks = homeLinks::reset,
         voiceStatus = voiceUi.statusText,
         isListening = voiceUi.isListening,
         isSpeaking = voiceUi.isSpeaking,
@@ -313,6 +343,11 @@ private fun AlyaBrowser(
         onSidebarExpandedChange = { expanded ->
             sidebarExpanded = expanded
             prefs.edit().putBoolean(KEY_SIDEBAR_EXPANDED, expanded).apply()
+        },
+        tabLayout = tabLayout,
+        onTabLayoutChange = { selected ->
+            tabLayout = selected
+            prefs.edit().putString(KEY_TAB_LAYOUT, selected.name).apply()
         },
     )
 }
