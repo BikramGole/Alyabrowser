@@ -82,6 +82,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -145,6 +146,10 @@ import androidx.compose.ui.zIndex
 import com.alya.browser.ai.AiConfig
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowserTab
+import com.alya.browser.browser.ClearBrowsingDataOptions
+import com.alya.browser.browser.PasswordStore
+import com.alya.browser.browser.PermissionManager
+import com.alya.browser.browser.PrivacySettings
 import com.alya.browser.browser.BookmarkEntry
 import com.alya.browser.browser.DownloadEntry
 import com.alya.browser.browser.HistoryEntry
@@ -195,6 +200,10 @@ fun BrowserScreen(
     onClearBookmarks: () -> Unit,
     downloadEntries: List<DownloadEntry>,
     onClearDownloads: () -> Unit,
+    privacySettings: PrivacySettings,
+    permissionManager: PermissionManager,
+    passwordStore: PasswordStore,
+    onClearBrowsingData: (ClearBrowsingDataOptions) -> Unit,
     homeLinks: List<HomeLink>,
     onAddHomeLink: (String, String) -> Boolean,
     onRemoveHomeLink: (String) -> Unit,
@@ -236,6 +245,9 @@ fun BrowserScreen(
     var showDownloads by rememberSaveable { mutableStateOf(false) }
     var showHomeCustomize by rememberSaveable { mutableStateOf(false) }
     var showExtensions by rememberSaveable { mutableStateOf(false) }
+    var showPrivacy by rememberSaveable { mutableStateOf(false) }
+    var showPermissions by rememberSaveable { mutableStateOf(false) }
+    var showPasswords by rememberSaveable { mutableStateOf(false) }
     var showReader by rememberSaveable { mutableStateOf(false) }
     var readerContent by remember { mutableStateOf<String?>(null) }
     var readerLoading by remember { mutableStateOf(false) }
@@ -272,6 +284,9 @@ fun BrowserScreen(
         showSettings = false
         showHistory = false
         showExtensions = false
+        showPrivacy = false
+        showPermissions = false
+        showPasswords = false
         showReader = true
         loadReader()
     }
@@ -396,7 +411,11 @@ fun BrowserScreen(
         BackHandler(enabled = showHomeCustomize) { showHomeCustomize = false }
         BackHandler(enabled = showExtensions) { showExtensions = false }
         BackHandler(enabled = showReader) { showReader = false }
+        BackHandler(enabled = showPrivacy) { showPrivacy = false }
+        BackHandler(enabled = showPermissions) { showPermissions = false }
+        BackHandler(enabled = showPasswords) { showPasswords = false }
         BackHandler(enabled = showAssistant) { showAssistant = false }
+        BackHandler(enabled = browser.permissionPrompt != null) { browser.dismissPermissionPrompt() }
 
         val assistantPane: @Composable (Modifier) -> Unit = { modifier ->
             AssistantPane(
@@ -495,6 +514,15 @@ fun BrowserScreen(
                     showHistory = false
                     showSettings = false
                     showExtensions = true
+                },
+                onOpenPrivacy = {
+                    showAssistant = false
+                    showHistory = false
+                    showBookmarks = false
+                    showDownloads = false
+                    showSettings = false
+                    showExtensions = false
+                    showPrivacy = true
                 },
                 onOpenReader = { openReader() },
                 onNewIncognitoTab = { browser.openTab(incognito = true) },
@@ -678,6 +706,33 @@ fun BrowserScreen(
             onDismiss = { showSettings = false },
         )
 
+        PrivacyOverlay(
+            visible = showPrivacy,
+            settings = privacySettings,
+            onDismiss = { showPrivacy = false },
+            onClearBrowsingData = onClearBrowsingData,
+            onOpenPermissions = {
+                showPrivacy = false
+                showPermissions = true
+            },
+            onOpenPasswords = {
+                showPrivacy = false
+                showPasswords = true
+            },
+        )
+
+        PermissionsOverlay(
+            visible = showPermissions,
+            permissionManager = permissionManager,
+            onDismiss = { showPermissions = false },
+        )
+
+        PasswordsOverlay(
+            visible = showPasswords,
+            passwordStore = passwordStore,
+            onDismiss = { showPasswords = false },
+        )
+
         ExtensionsOverlay(
             visible = showExtensions,
             browser = browser,
@@ -732,6 +787,12 @@ fun BrowserScreen(
             onRetry = { loadReader() },
             onDismiss = { showReader = false },
         )
+
+        PermissionPromptOverlay(
+            prompt = browser.permissionPrompt,
+            onAllow = { remember -> browser.resolvePermissionPrompt(allow = true, remember = remember) },
+            onBlock = { browser.resolvePermissionPrompt(allow = false, remember = false) },
+        )
     }
 }
 
@@ -765,6 +826,7 @@ private fun AddressToolbar(
     onOpenDownloads: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenExtensions: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     onOpenReader: () -> Unit,
     onNewIncognitoTab: () -> Unit,
     onToggleLightTheme: () -> Unit,
@@ -930,6 +992,14 @@ private fun AddressToolbar(
                     onClick = {
                         menuExpanded = false
                         onOpenExtensions()
+                    },
+                )
+                BrowserMenuItem(
+                    icon = Icons.Rounded.Shield,
+                    label = "Privacy & security",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenPrivacy()
                     },
                 )
                 if (!activeTab?.url.isNullOrBlank()) {
