@@ -31,6 +31,9 @@ import com.alya.browser.browser.BrowsingHistory
 import com.alya.browser.browser.Bookmarks
 import com.alya.browser.browser.Downloads
 import com.alya.browser.browser.HomeLinks
+import com.alya.browser.browser.PasswordStore
+import com.alya.browser.browser.PermissionManager
+import com.alya.browser.browser.PrivacySettings
 import com.alya.browser.browser.AlyaGeckoRuntime
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.browser.SearchEngineSettings
@@ -103,15 +106,42 @@ private fun AlyaBrowser(
     val bookmarks = remember(prefs) { Bookmarks(prefs) }
     val homeLinks = remember(prefs) { HomeLinks(prefs) }
     val downloads = remember(activity) { Downloads(activity) }
-    val browser = remember(activity, history, downloads) {
+    val privacySettings = remember(prefs) { PrivacySettings(prefs) }
+    val permissionManager = remember(prefs) { PermissionManager(prefs) }
+    val passwordStore = remember(prefs) { PasswordStore(prefs) }
+    var androidPermissionContinuation by remember {
+        mutableStateOf<((Map<String, Boolean>) -> Unit)?>(null)
+    }
+    val androidPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        androidPermissionContinuation?.invoke(grants)
+        androidPermissionContinuation = null
+    }
+    val browser = remember(activity, history, downloads, privacySettings, permissionManager, passwordStore) {
         BrowserSessionHost(
             activity,
+            privacySettings = privacySettings,
+            permissionManager = permissionManager,
+            passwordStore = passwordStore,
             onPageVisited = { url, title -> history.record(url, title) },
             onDownload = downloads::enqueue,
+            androidPermissionRequester = { permissions, onResult ->
+                androidPermissionContinuation = onResult
+                androidPermissionLauncher.launch(permissions)
+            },
         )
     }
     LaunchedEffect(paletteId) {
         AlyaGeckoRuntime.setPreferredColorScheme(paletteId == AlyaPaletteId.LIGHT)
+    }
+    LaunchedEffect(
+        privacySettings.cookiePolicy,
+        privacySettings.httpsOnly,
+        privacySettings.doNotTrack,
+        privacySettings.secureDns,
+    ) {
+        browser.applyPrivacySettings(privacySettings)
     }
     var sidebarExpanded by remember {
         mutableStateOf(
@@ -279,6 +309,16 @@ private fun AlyaBrowser(
         onClearBookmarks = bookmarks::clear,
         downloadEntries = downloads.entries,
         onClearDownloads = downloads::clearFinished,
+        privacySettings = privacySettings,
+        permissionManager = permissionManager,
+        passwordStore = passwordStore,
+        onClearBrowsingData = { options ->
+            if (options.history) history.clear()
+            if (options.downloads) downloads.clearAll()
+            if (options.cache || options.cookies) {
+                browser.clearBrowsingData(options) { }
+            }
+        },
         homeLinks = homeLinks.entries,
         onAddHomeLink = homeLinks::add,
         onRemoveHomeLink = homeLinks::remove,
