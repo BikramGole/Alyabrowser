@@ -2,22 +2,33 @@ package com.alya.browser.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
-import android.webkit.SslErrorHandler
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.json.JSONTokener
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.ContentBlocking
+import org.mozilla.geckoview.ExperimentalGeckoViewApi
+import org.mozilla.geckoview.GeckoPreferenceController
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.PageExtractionController
+import org.mozilla.geckoview.PanZoomController
+import org.mozilla.geckoview.ScreenLength
+import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebExtensionController
+import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.WebResponse
 
 data class BrowserTab(
     val id: Long,
@@ -32,13 +43,21 @@ data class BrowserTab(
     val incognito: Boolean = false,
 )
 
-/** Owns independent WebView instances and their navigation state for each tab. */
+private data class TabEngine(
+    val view: GeckoView,
+    val session: GeckoSession,
+)
+
+/** Owns independent GeckoView sessions and their navigation state for each tab. */
+@androidx.annotation.OptIn(markerClass = [ExperimentalGeckoViewApi::class])
 class BrowserSessionHost(
     context: Context,
     private val onPageVisited: ((url: String, title: String) -> Unit)? = null,
+    private val onDownload: ((WebResponse) -> Unit)? = null,
 ) {
-    private val context = context
-    private val webViews = mutableMapOf<Long, WebView>()
+    private val context = context.applicationContext
+    private val runtime: GeckoRuntime = AlyaGeckoRuntime.get(this.context)
+    private val engines = mutableMapOf<Long, TabEngine>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val recentTabIds = mutableListOf<Long>()
     private var nextId = 1L
@@ -55,12 +74,16 @@ class BrowserSessionHost(
     private val autoScrollTick = object : Runnable {
         override fun run() {
             if (!isAutoScrolling) return
-            val view = webViews[activeTabId]
-            if (view == null || !view.canScrollVertically(1)) {
+            val engine = engines[activeTabId]
+            if (engine == null) {
                 isAutoScrolling = false
                 return
             }
-            view.scrollBy(0, autoScrollSpeed.pixelsPerTick)
+            engine.view.panZoomController.scrollBy(
+                ScreenLength.zero(),
+                ScreenLength.fromPixels(autoScrollSpeed.pixelsPerTick.toDouble()),
+                PanZoomController.SCROLL_BEHAVIOR_AUTO,
+            )
             mainHandler.postDelayed(this, AUTO_SCROLL_INTERVAL_MS)
         }
     }
@@ -78,6 +101,7 @@ class BrowserSessionHost(
         tabs = tabs + BrowserTab(id, incognito = incognito)
         activeTabId = id
         markRecent(id)
+        syncActiveState()
         return id
     }
 
@@ -86,6 +110,7 @@ class BrowserSessionHost(
             if (activeTabId != id) stopAutoScroll()
             activeTabId = id
             markRecent(id)
+            syncActiveState()
         }
     }
 
@@ -99,26 +124,30 @@ class BrowserSessionHost(
         stopAutoScroll()
         activeTabId = next
         markRecent(next)
+        syncActiveState()
     }
 
     fun closeTab(id: Long) {
         if (id == activeTabId) stopAutoScroll()
         if (tabs.size == 1) {
             val onlyId = tabs.first().id
-            webViews.remove(onlyId)?.destroy()
+            engines.remove(onlyId)?.let { engine ->
+                detach(engine.view)
+                engine.session.close()
+            }
             tabs = listOf(BrowserTab(onlyId))
             activeTabId = onlyId
             recentTabIds.clear()
             recentTabIds += onlyId
+            syncActiveState()
             return
         }
 
         val closingIndex = tabs.indexOfFirst { it.id == id }
         if (closingIndex < 0) return
-        webViews.remove(id)?.let { view ->
-            (view.parent as? ViewGroup)?.removeView(view)
-            view.stopLoading()
-            view.destroy()
+        engines.remove(id)?.let { engine ->
+            detach(engine.view)
+            engine.session.close()
         }
         tabs = tabs.filterNot { it.id == id }
         recentTabIds.remove(id)
@@ -128,12 +157,13 @@ class BrowserSessionHost(
             activeTabId = next
             markRecent(next)
         }
+        syncActiveState()
     }
 
-    fun webViewFor(id: Long): WebView = webViews[id] ?: createWebView(id)
+    fun browserViewFor(id: Long): View = engines[id]?.view ?: createEngine(id).view
 
-    fun detachWebView(id: Long) {
-        (webViews[id]?.parent as? ViewGroup)?.removeView(webViews[id])
+    fun detachView(id: Long) {
+        engines[id]?.view?.let(::detach)
     }
 
     fun navigate(id: Long, destination: String) {
@@ -149,71 +179,75 @@ class BrowserSessionHost(
                 lastError = null,
             )
         }
-        webViewFor(id).loadUrl(uri.toString())
+        engineFor(id).session.loadUri(uri.toString())
     }
 
     fun goBack(id: Long) {
         if (id == activeTabId) stopAutoScroll()
-        val view = webViews[id]?.takeIf(WebView::canGoBack) ?: return
+        val engine = engines[id] ?: return
+        if (!activeTab(id)?.canGoBack.orFalse()) return
         update(id) { it.copy(loading = true, progress = 0) }
-        view.goBack()
+        engine.session.goBack()
     }
 
     fun goForward(id: Long) {
         if (id == activeTabId) stopAutoScroll()
-        val view = webViews[id]?.takeIf(WebView::canGoForward) ?: return
+        val engine = engines[id] ?: return
+        if (!activeTab(id)?.canGoForward.orFalse()) return
         update(id) { it.copy(loading = true, progress = 0) }
-        view.goForward()
+        engine.session.goForward()
     }
 
     fun reload(id: Long) {
         if (id == activeTabId) stopAutoScroll()
-        val view = webViews[id] ?: return
+        val engine = engines[id] ?: return
         update(id) { it.copy(lastError = null, loading = true, progress = 0) }
-        view.reload()
+        engine.session.reload()
     }
 
     fun stopLoading(id: Long) {
-        webViews[id]?.stopLoading()
+        engines[id]?.session?.stop()
         update(id) { it.copy(loading = false) }
     }
 
     fun scroll(id: Long, direction: ScrollDirection, speed: ScrollSpeed = ScrollSpeed.MEDIUM) {
-        val view = webViews[id] ?: return
-        val viewport = (view.height.takeIf { it > 0 } ?: 800)
+        val engine = engines[id] ?: return
+        val viewport = (engine.view.height.takeIf { it > 0 } ?: 800)
         val stepFactor = when (speed) {
             ScrollSpeed.SLOW -> 0.4f
             ScrollSpeed.MEDIUM -> 0.75f
             ScrollSpeed.FAST -> 1.15f
         }
         val delta = (viewport * stepFactor).toInt().coerceAtLeast(180)
+        stopAutoScroll()
+        val controller = engine.view.panZoomController
         when (direction) {
-            ScrollDirection.DOWN -> {
-                stopAutoScroll()
-                view.evaluateJavascript("window.scrollBy({top:$delta,behavior:'smooth'});", null)
-            }
-            ScrollDirection.UP -> {
-                stopAutoScroll()
-                view.evaluateJavascript("window.scrollBy({top:-$delta,behavior:'smooth'});", null)
-            }
-            ScrollDirection.TOP -> {
-                stopAutoScroll()
-                view.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'});", null)
-            }
-            ScrollDirection.BOTTOM -> {
-                stopAutoScroll()
-                view.evaluateJavascript(
-                    "window.scrollTo({top:document.body?document.body.scrollHeight:0,behavior:'smooth'});",
-                    null,
-                )
-            }
+            ScrollDirection.DOWN -> controller.scrollBy(
+                ScreenLength.zero(),
+                ScreenLength.fromPixels(delta.toDouble()),
+                PanZoomController.SCROLL_BEHAVIOR_SMOOTH,
+            )
+            ScrollDirection.UP -> controller.scrollBy(
+                ScreenLength.zero(),
+                ScreenLength.fromPixels(-delta.toDouble()),
+                PanZoomController.SCROLL_BEHAVIOR_SMOOTH,
+            )
+            ScrollDirection.TOP -> controller.scrollTo(
+                ScreenLength.zero(),
+                ScreenLength.top(),
+                PanZoomController.SCROLL_BEHAVIOR_SMOOTH,
+            )
+            ScrollDirection.BOTTOM -> controller.scrollTo(
+                ScreenLength.zero(),
+                ScreenLength.bottom(),
+                PanZoomController.SCROLL_BEHAVIOR_SMOOTH,
+            )
         }
     }
 
     fun startAutoScroll(speed: ScrollSpeed = autoScrollSpeed) {
         autoScrollSpeed = speed
-        val view = webViews[activeTabId] ?: return
-        if (!view.canScrollVertically(1)) {
+        if (engines[activeTabId] == null) {
             isAutoScrolling = false
             return
         }
@@ -232,121 +266,242 @@ class BrowserSessionHost(
     }
 
     fun extractVisiblePageText(id: Long, maxChars: Int = 8000, onResult: (String?) -> Unit) {
-        val view = webViews[id]
-        if (view == null) {
+        val engine = engines[id]
+        if (engine == null) {
             onResult(null)
             return
         }
         val bounded = maxChars.coerceIn(500, 12000)
-        val script = "(function(){var t=(document.body&&document.body.innerText)||'';return t.slice(0,$bounded);})();"
-        view.evaluateJavascript(script) { raw ->
-            val text = runCatching {
-                if (raw.isNullOrBlank() || raw == "null") null
-                else JSONTokener(raw).nextValue() as? String
-            }.getOrNull()?.trim()?.takeIf(String::isNotEmpty)
-            onResult(text)
+        engine.session.sessionPageExtractor
+            .getPageContent(PageExtractionController.ContentParams(true))
+            .accept { content ->
+                val text = content?.trim()?.takeIf(String::isNotEmpty)?.take(bounded)
+                onResult(text)
+            }
+    }
+
+    fun installExtension(uri: String, onResult: (Result<WebExtension?>) -> Unit) {
+        AlyaGeckoRuntime.approveNextInstall()
+        runtime.webExtensionController
+            .install(uri, WebExtensionController.INSTALLATION_METHOD_FROM_FILE)
+            .accept(
+                { extension -> onResult(Result.success(extension)) },
+                { error -> onResult(Result.failure(error ?: IllegalStateException("Install failed"))) },
+            )
+    }
+
+    fun installBuiltInExtension(uri: String, onResult: (Result<WebExtension?>) -> Unit) {
+        AlyaGeckoRuntime.approveNextInstall()
+        runtime.webExtensionController.installBuiltIn(uri).accept(
+            { extension -> onResult(Result.success(extension)) },
+            { error -> onResult(Result.failure(error ?: IllegalStateException("Install failed"))) },
+        )
+    }
+
+    fun listExtensions(onResult: (Result<List<WebExtension>?>) -> Unit) {
+        runtime.webExtensionController.list().accept(
+            { extensions -> onResult(Result.success(extensions)) },
+            { error -> onResult(Result.failure(error ?: IllegalStateException("Could not list extensions"))) },
+        )
+    }
+
+    fun setExtensionEnabled(
+        extension: WebExtension,
+        enabled: Boolean,
+        onResult: (Result<WebExtension?>) -> Unit,
+    ) {
+        val controller = runtime.webExtensionController
+        val source = if (extension.isBuiltIn) {
+            WebExtensionController.EnableSource.APP
+        } else {
+            WebExtensionController.EnableSource.USER
         }
+        val result = if (enabled) {
+            controller.enable(extension, source)
+        } else {
+            controller.disable(extension, source)
+        }
+        result.accept(
+            { updated -> onResult(Result.success(updated)) },
+            { error -> onResult(Result.failure(error ?: IllegalStateException("Could not update extension"))) },
+        )
+    }
+
+    fun uninstallExtension(extension: WebExtension, onResult: (Result<Unit>) -> Unit) {
+        runtime.webExtensionController.uninstall(extension).accept(
+            { onResult(Result.success(Unit)) },
+            { error -> onResult(Result.failure(error ?: IllegalStateException("Could not uninstall extension"))) },
+        )
     }
 
     fun destroy() {
         stopAutoScroll()
-        webViews.values.toList().forEach { view ->
-            (view.parent as? ViewGroup)?.removeView(view)
-            view.stopLoading()
-            view.destroy()
+        engines.values.toList().forEach { engine ->
+            detach(engine.view)
+            engine.session.close()
         }
-        webViews.clear()
+        engines.clear()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(id: Long): WebView {
-        return WebView(context).apply {
+    private fun createEngine(id: Long): TabEngine {
+        val tab = tabs.firstOrNull { it.id == id } ?: BrowserTab(id)
+        val settings = GeckoSessionSettings.Builder()
+            .usePrivateMode(tab.incognito)
+            .useTrackingProtection(true)
+            .suspendMediaWhenInactive(true)
+            .allowJavascript(true)
+            .build()
+        val session = GeckoSession(settings)
+        session.open(runtime)
+        val view = GeckoView(context).apply {
             setBackgroundColor(android.graphics.Color.WHITE)
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                allowFileAccess = false
-                allowContentAccess = false
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                safeBrowsingEnabled = true
-                setGeolocationEnabled(false)
+            setSession(session)
+        }
+        val engine = TabEngine(view, session)
+        engines[id] = engine
+        session.navigationDelegate = navigationDelegate(id, tab.incognito)
+        session.progressDelegate = progressDelegate(id)
+        session.contentDelegate = contentDelegate(id)
+        session.permissionDelegate = permissionDelegate()
+        session.setActive(id == activeTabId)
+        return engine
+    }
+
+    private fun navigationDelegate(id: Long, incognito: Boolean) = object : GeckoSession.NavigationDelegate {
+        override fun onLocationChange(
+            session: GeckoSession,
+            url: String?,
+            perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
+            isTopLevel: Boolean,
+        ) {
+            if (!isTopLevel) return
+            update(id) {
+                it.copy(url = url.orEmpty())
             }
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView,
-                    request: WebResourceRequest,
-                ): Boolean = request.url.scheme !in setOf("http", "https")
+        }
 
-                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                    update(id) {
-                        it.copy(
-                            url = url.orEmpty(),
-                            loading = true,
-                            progress = 0,
-                            lastError = null,
-                            favicon = null,
-                        )
-                    }
-                }
+        override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+            update(id) { it.copy(canGoBack = canGoBack) }
+        }
 
-                override fun onPageFinished(view: WebView, url: String?) {
-                    update(id) {
-                        it.copy(
-                            url = url.orEmpty(),
-                            title = view.title?.takeIf(String::isNotBlank) ?: hostFor(url),
-                            loading = false,
-                            progress = 100,
-                            canGoBack = view.canGoBack(),
-                            canGoForward = view.canGoForward(),
-                        )
-                    }
-                    val tab = tabs.firstOrNull { it.id == id } ?: return
-                    if (!tab.incognito && tab.lastError == null && tab.url.isNotBlank()) {
-                        onPageVisited?.invoke(tab.url, tab.title)
-                    }
-                }
+        override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+            update(id) { it.copy(canGoForward = canGoForward) }
+        }
 
-                override fun onReceivedError(
-                    view: WebView,
-                    request: WebResourceRequest,
-                    error: WebResourceError,
-                ) {
-                    if (!request.isForMainFrame) return
-                    val message = error.description?.toString()?.takeIf(String::isNotBlank)
-                        ?: "Unable to load page"
-                    update(id) { it.copy(loading = false, lastError = message) }
-                }
-
-                override fun onReceivedSslError(
-                    view: WebView,
-                    handler: SslErrorHandler,
-                    error: android.net.http.SslError,
-                ) {
-                    handler.cancel()
-                    update(id) {
-                        it.copy(
-                            loading = false,
-                            lastError = "Connection blocked: invalid SSL certificate",
-                        )
-                    }
-                }
+        override fun onLoadRequest(
+            session: GeckoSession,
+            request: GeckoSession.NavigationDelegate.LoadRequest,
+        ): GeckoResult<AllowOrDeny> {
+            val scheme = runCatching { Uri.parse(request.uri).scheme }.getOrNull()
+            return if (scheme in setOf("http", "https", "about")) {
+                GeckoResult.allow()
+            } else {
+                GeckoResult.deny()
             }
-            webChromeClient = object : WebChromeClient() {
-                override fun onReceivedTitle(view: WebView, title: String?) {
-                    if (!title.isNullOrBlank()) update(id) { it.copy(title = title) }
-                }
+        }
 
-                override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
-                    if (icon != null) update(id) { it.copy(favicon = icon) }
-                }
+        override fun onNewSession(
+            session: GeckoSession,
+            uri: String,
+        ): GeckoResult<GeckoSession>? {
+            val newId = openTab(incognito)
+            update(newId) { it.copy(url = uri, title = hostFor(uri), loading = true) }
+            val newSession = engineFor(newId).session
+            newSession.loadUri(uri)
+            return GeckoResult.fromValue(newSession)
+        }
 
-                override fun onProgressChanged(view: WebView, newProgress: Int) {
-                    update(id) { it.copy(progress = newProgress, loading = newProgress < 100) }
-                }
+        override fun onLoadError(
+            session: GeckoSession,
+            uri: String?,
+            error: WebRequestError,
+        ): GeckoResult<String>? {
+            val message = error.message?.takeIf(String::isNotBlank)
+                ?: "Unable to load page"
+            update(id) { it.copy(loading = false, lastError = message) }
+            return null
+        }
+    }
+
+    private fun progressDelegate(id: Long) = object : GeckoSession.ProgressDelegate {
+        override fun onPageStart(session: GeckoSession, url: String) {
+            update(id) {
+                it.copy(
+                    url = url,
+                    loading = true,
+                    progress = 0,
+                    lastError = null,
+                    favicon = null,
+                )
             }
-        }.also { webViews[id] = it }
+        }
+
+        override fun onPageStop(session: GeckoSession, success: Boolean) {
+            val tab = tabs.firstOrNull { it.id == id }
+            update(id) {
+                it.copy(
+                    loading = false,
+                    progress = 100,
+                    lastError = if (success) null else it.lastError ?: "Unable to load page",
+                )
+            }
+            if (success && tab != null && !tab.incognito && tab.url.isNotBlank()) {
+                onPageVisited?.invoke(tab.url, tab.title)
+            }
+        }
+
+        override fun onProgressChange(session: GeckoSession, progress: Int) {
+            update(id) { it.copy(progress = progress, loading = progress < 100) }
+        }
+    }
+
+    private fun contentDelegate(id: Long) = object : GeckoSession.ContentDelegate {
+        override fun onTitleChange(session: GeckoSession, title: String?) {
+            if (!title.isNullOrBlank()) update(id) { it.copy(title = title) }
+        }
+
+        override fun onCrash(session: GeckoSession) {
+            update(id) { it.copy(loading = false, lastError = "The page process crashed") }
+        }
+
+        override fun onKill(session: GeckoSession) {
+            update(id) { it.copy(loading = false, lastError = "The page process was closed") }
+        }
+
+        override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+            onDownload?.invoke(response)
+        }
+    }
+
+    private fun permissionDelegate() = object : GeckoSession.PermissionDelegate {
+        override fun onContentPermissionRequest(
+            session: GeckoSession,
+            permission: GeckoSession.PermissionDelegate.ContentPermission,
+        ): GeckoResult<Int> {
+            val result = when (permission.permission) {
+                GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE ->
+                    GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                else -> GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+            }
+            return GeckoResult.fromValue(result)
+        }
+    }
+
+    private fun engineFor(id: Long): TabEngine = engines[id] ?: createEngine(id)
+
+    private fun activeTab(id: Long): BrowserTab? = tabs.firstOrNull { it.id == id }
+
+    private fun Boolean?.orFalse(): Boolean = this == true
+
+    private fun syncActiveState() {
+        engines.forEach { (id, engine) ->
+            engine.session.setActive(id == activeTabId)
+        }
+    }
+
+    private fun detach(view: View) {
+        (view.parent as? ViewGroup)?.removeView(view)
     }
 
     private fun markRecent(id: Long) {
@@ -366,5 +521,96 @@ class BrowserSessionHost(
 
     private companion object {
         const val AUTO_SCROLL_INTERVAL_MS = 32L
+    }
+}
+
+/** Creates the single GeckoRuntime for the process and configures WebExtension support. */
+@androidx.annotation.OptIn(markerClass = [ExperimentalGeckoViewApi::class])
+object AlyaGeckoRuntime {
+    @Volatile
+    private var runtime: GeckoRuntime? = null
+    @Volatile
+    private var userApprovedInstall = false
+
+    fun approveNextInstall() {
+        userApprovedInstall = true
+    }
+
+    fun setPreferredColorScheme(isLight: Boolean) {
+        runtime?.settings?.setPreferredColorScheme(
+            if (isLight) {
+                GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+            } else {
+                GeckoRuntimeSettings.COLOR_SCHEME_DARK
+            },
+        )
+    }
+
+    fun get(context: Context): GeckoRuntime {
+        runtime?.let { return it }
+        return synchronized(this) {
+            runtime ?: create(context.applicationContext).also { runtime = it }
+        }
+    }
+
+    private fun create(context: Context): GeckoRuntime {
+        val contentBlocking = ContentBlocking.Settings.Builder()
+            .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
+            .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+            .build()
+        val settings = org.mozilla.geckoview.GeckoRuntimeSettings.Builder()
+            .javaScriptEnabled(true)
+            .webFontsEnabled(true)
+            .extensionsProcessEnabled(true)
+            .extensionsWebAPIEnabled(true)
+            .contentBlocking(contentBlocking)
+            .build()
+        val created = GeckoRuntime.create(context, settings)
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            GeckoPreferenceController.setGeckoPref(
+                "xpinstall.signatures.required",
+                false,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+        }
+        created.webExtensionController.setPromptDelegate(object : WebExtensionController.PromptDelegate {
+            override fun onInstallPromptRequest(
+                extension: WebExtension,
+                permissions: Array<out String>,
+                origins: Array<out String>,
+                dataCollectionPermissions: Array<out String>,
+            ): GeckoResult<WebExtension.PermissionPromptResponse> {
+                val approved = userApprovedInstall
+                userApprovedInstall = false
+                return GeckoResult.fromValue(
+                    WebExtension.PermissionPromptResponse(
+                        approved,
+                        false,
+                        false,
+                    ),
+                )
+            }
+
+            override fun onUpdatePrompt(
+                extension: WebExtension,
+                permissions: Array<out String>,
+                origins: Array<out String>,
+                dataCollectionPermissions: Array<out String>,
+            ): GeckoResult<AllowOrDeny> = if (
+                permissions.isEmpty() && origins.isEmpty() && dataCollectionPermissions.isEmpty()
+            ) {
+                GeckoResult.allow()
+            } else {
+                GeckoResult.deny()
+            }
+
+            override fun onOptionalPrompt(
+                extension: WebExtension,
+                permissions: Array<out String>,
+                origins: Array<out String>,
+                dataCollectionPermissions: Array<out String>,
+            ): GeckoResult<AllowOrDeny> = GeckoResult.deny()
+        })
+        return created
     }
 }
