@@ -437,7 +437,7 @@ private fun SidebarTabRow(
 }
 
 @Composable
-private fun TabFavicon(tab: BrowserTab, selected: Boolean, size: Dp) {
+internal fun TabFavicon(tab: BrowserTab, selected: Boolean, size: Dp) {
     if (tab.url.isBlank()) {
         if (tab.incognito) {
             Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
