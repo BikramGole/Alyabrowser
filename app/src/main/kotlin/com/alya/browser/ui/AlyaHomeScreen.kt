@@ -28,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -57,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alya.browser.R
+import com.alya.browser.browser.HomeLink
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.ui.theme.AlyaAccent
 import com.alya.browser.ui.theme.AlyaBorder
@@ -70,36 +73,70 @@ private data class HomeShortcut(
     val label: String,
     val purpose: String,
     val url: String,
-    val iconRes: Int,
-    val lightIconRes: Int = iconRes,
+    val iconRes: Int?,
+    val lightIconRes: Int? = iconRes,
 )
 
-private val homeShortcuts = listOf(
-    HomeShortcut(
-        "ChatGPT",
-        "AI assistant",
-        "https://chatgpt.com/",
-        R.drawable.ic_brand_chatgpt,
-        R.drawable.ic_brand_chatgpt_dark,
-    ),
-    HomeShortcut("YouTube", "Video & learning", "https://youtube.com/", R.drawable.ic_brand_youtube),
-    HomeShortcut(
-        "GitHub",
-        "Development",
-        "https://github.com/",
-        R.drawable.ic_brand_github,
-        R.drawable.ic_brand_github_dark,
-    ),
-    HomeShortcut("Reddit", "Communities", "https://reddit.com/", R.drawable.ic_brand_reddit),
-    HomeShortcut("Yandex", "Search engine", "https://yandex.com/", R.drawable.ic_brand_yandex),
-    HomeShortcut("Abyssal", "Personal site", "https://abyssal-oath.vercel.app/", R.drawable.ic_brand_abyssal),
-)
+private fun homeShortcutFor(link: HomeLink): HomeShortcut {
+    val key = link.url.lowercase()
+    return when {
+        "chatgpt.com" in key -> HomeShortcut(
+            link.label,
+            "AI assistant",
+            link.url,
+            R.drawable.ic_brand_chatgpt,
+            R.drawable.ic_brand_chatgpt_dark,
+        )
+        "youtube.com" in key || "youtu.be" in key -> HomeShortcut(
+            link.label,
+            "Video & learning",
+            link.url,
+            R.drawable.ic_brand_youtube,
+        )
+        "github.com" in key -> HomeShortcut(
+            link.label,
+            "Development",
+            link.url,
+            R.drawable.ic_brand_github,
+            R.drawable.ic_brand_github_dark,
+        )
+        "reddit.com" in key -> HomeShortcut(
+            link.label,
+            "Communities",
+            link.url,
+            R.drawable.ic_brand_reddit,
+        )
+        "yandex.com" in key || "yandex.ru" in key -> HomeShortcut(
+            link.label,
+            "Search engine",
+            link.url,
+            R.drawable.ic_brand_yandex,
+        )
+        "abyssal-oath.vercel.app" in key -> HomeShortcut(
+            link.label,
+            "Personal site",
+            link.url,
+            R.drawable.ic_brand_abyssal,
+        )
+        else -> HomeShortcut(
+            link.label,
+            runCatching { java.net.URI(link.url).host.removePrefix("www.") }
+                .getOrNull()
+                .orEmpty()
+                .ifBlank { "Shortcut" },
+            link.url,
+            null,
+        )
+    }
+}
 
 @Composable
 fun AlyaHomeScreen(
     modifier: Modifier = Modifier,
     searchEngine: SearchEngine,
     incognito: Boolean = false,
+    links: List<HomeLink>,
+    onEditHome: () -> Unit,
     onSearch: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
@@ -283,15 +320,75 @@ fun AlyaHomeScreen(
                 modifier = Modifier.widthIn(max = contentWidth).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    "SHORTCUTS",
-                    color = AlyaMuted,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.4.sp,
-                    modifier = Modifier.padding(start = 2.dp),
-                )
-                homeShortcuts.chunked(columns).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "SHORTCUTS",
+                        color = AlyaMuted,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.weight(1f).padding(start = 2.dp),
+                    )
+                    Surface(
+                        onClick = onEditHome,
+                        color = AlyaElevated,
+                        shape = RoundedCornerShape(9.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            AlyaBorder.copy(alpha = 0.6f),
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = AlyaMuted,
+                            )
+                            Text(
+                                "Edit",
+                                color = AlyaTextPrime,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                if (links.isEmpty()) {
+                    Surface(
+                        onClick = onEditHome,
+                        color = AlyaElevated.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Public,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = AlyaMuted,
+                            )
+                            Text(
+                                "Add your favorite sites",
+                                color = AlyaMuted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+                links.map(::homeShortcutFor).chunked(columns).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -366,14 +463,26 @@ private fun QuickLinkTile(
                 modifier = Modifier.size(34.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(
-                        if (isLight) shortcut.lightIconRes else shortcut.iconRes,
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                    contentScale = ContentScale.Fit,
-                )
+                val iconRes = if (isLight) {
+                    shortcut.lightIconRes ?: shortcut.iconRes
+                } else {
+                    shortcut.iconRes
+                }
+                if (iconRes != null) {
+                    Image(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.Public,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = AlyaAccent,
+                    )
+                }
             }
             Spacer(Modifier.height(7.dp))
             Text(
