@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,6 +70,8 @@ fun SettingsOverlay(
     onPaletteChange: (AlyaPaletteId) -> Unit,
     searchEngine: SearchEngine,
     onSearchEngineChange: (SearchEngine) -> Unit,
+    tabLayout: TabLayout,
+    onTabLayoutChange: (TabLayout) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -177,6 +180,16 @@ fun SettingsOverlay(
                     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
 
                     SectionLabel("BROWSER")
+                    Text(
+                        "Tab bar",
+                        color = AlyaTextPrime,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    TabLayoutSelector(
+                        current = tabLayout,
+                        onSelect = onTabLayoutChange,
+                    )
                     SearchEngineSelector(
                         current = searchEngine,
                         onSelect = onSearchEngineChange,
@@ -185,6 +198,17 @@ fun SettingsOverlay(
                         icon = Icons.Rounded.Settings,
                         label = "Start page",
                         value = "Alya Home",
+                    )
+                    InfoRow(
+                        icon = Icons.Rounded.Security,
+                        label = "Tracking protection",
+                        value = "Strict (built-in)",
+                    )
+                    Text(
+                        "Alya uses GeckoView's strict Enhanced Tracking Protection and built-in disconnector lists to block ads and cross-site trackers. No separate blocklist download is required.",
+                        color = AlyaMuted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
                     )
 
                     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
@@ -273,6 +297,53 @@ private fun ThemeOption(
                     modifier = Modifier.size(17.dp),
                     tint = AlyaAccent,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabLayoutSelector(
+    current: TabLayout,
+    onSelect: (TabLayout) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TabLayout.entries.forEach { option ->
+            val selected = option == current
+            Surface(
+                onClick = { onSelect(option) },
+                color = if (selected) AlyaAccentSoft else AlyaElevated,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (selected) AlyaAccent.copy(alpha = 0.65f) else AlyaBorder.copy(alpha = 0.7f),
+                ),
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        option.label,
+                        color = if (selected) AlyaAccent else AlyaTextPrime,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (selected) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            modifier = Modifier.size(14.dp),
+                            tint = AlyaAccent,
+                        )
+                    }
+                }
             }
         }
     }
