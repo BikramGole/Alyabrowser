@@ -1,10 +1,13 @@
 package com.alya.browser.browser
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -13,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.Autocomplete
+import org.mozilla.geckoview.BasicSelectionActionDelegate
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.ExperimentalGeckoViewApi
 import org.mozilla.geckoview.GeckoPreferenceController
@@ -25,6 +30,7 @@ import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.PageExtractionController
 import org.mozilla.geckoview.PanZoomController
 import org.mozilla.geckoview.ScreenLength
+import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 import org.mozilla.geckoview.WebRequestError
@@ -48,19 +54,64 @@ private data class TabEngine(
     val session: GeckoSession,
 )
 
+data class PermissionPrompt(
+    val id: Long,
+    val host: String,
+    val kinds: Set<PermissionKind>,
+) {
+    val title: String
+        get() = kinds.joinToString(" and ") { it.label }
+}
+
+private data class PendingPermission(
+    val prompt: PermissionPrompt,
+    val requireAndroidPermission: Boolean,
+    val onDecision: (Boolean) -> Unit,
+)
+
+private class PermissionAwareSelectionDelegate(
+    activity: Activity,
+    private val permissionManager: PermissionManager,
+) : BasicSelectionActionDelegate(activity) {
+    override fun onShowClipboardPermissionRequest(
+        session: GeckoSession,
+        permission: GeckoSession.SelectionActionDelegate.ClipboardPermission,
+    ): GeckoResult<AllowOrDeny> {
+        val host = PermissionManager.normalizePermissionHost(permission.uri)
+            ?: return GeckoResult.deny()
+        return if (
+            permissionManager.decisionFor(host, PermissionKind.CLIPBOARD) == PermissionDecision.ALLOW
+        ) {
+            GeckoResult.allow()
+        } else {
+            GeckoResult.deny()
+        }
+    }
+}
+
 /** Owns independent GeckoView sessions and their navigation state for each tab. */
 @androidx.annotation.OptIn(markerClass = [ExperimentalGeckoViewApi::class])
 class BrowserSessionHost(
     context: Context,
+    private val privacySettings: PrivacySettings,
+    private val permissionManager: PermissionManager,
+    private val passwordStore: PasswordStore,
+    private val androidPermissionRequester: ((
+        Array<String>,
+        (Map<String, Boolean>) -> Unit,
+    ) -> Unit)? = null,
     private val onPageVisited: ((url: String, title: String) -> Unit)? = null,
     private val onDownload: ((WebResponse) -> Unit)? = null,
 ) {
+    private val activityContext = context as? Activity
     private val context = context.applicationContext
     private val runtime: GeckoRuntime = AlyaGeckoRuntime.get(this.context)
     private val engines = mutableMapOf<Long, TabEngine>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val recentTabIds = mutableListOf<Long>()
     private var nextId = 1L
+    private var nextPermissionId = 1L
+    private var pendingPermission: PendingPermission? = null
 
     var tabs by mutableStateOf(listOf<BrowserTab>())
         private set
@@ -69,6 +120,8 @@ class BrowserSessionHost(
     var isAutoScrolling by mutableStateOf(false)
         private set
     var autoScrollSpeed by mutableStateOf(ScrollSpeed.MEDIUM)
+        private set
+    var permissionPrompt by mutableStateOf<PermissionPrompt?>(null)
         private set
 
     private val autoScrollTick = object : Runnable {
@@ -89,6 +142,8 @@ class BrowserSessionHost(
     }
 
     init {
+        applyPrivacySettings(privacySettings)
+        installAutofillDelegate()
         openTab()
     }
 
@@ -280,6 +335,186 @@ class BrowserSessionHost(
             }
     }
 
+    fun applyPrivacySettings(settings: PrivacySettings) {
+        runtime.settings
+            .setAllowInsecureConnections(settings.httpsOnly.geckoValue)
+            .setTrustedRecursiveResolverMode(settings.secureDns.geckoMode)
+            .setTrustedRecursiveResolverUri(PrivacySettings.SECURE_DNS_URI)
+            .setGlobalPrivacyControl(true)
+        runtime.settings.contentBlocking
+            .setCookieBehavior(settings.cookiePolicy.geckoValue)
+            .setCookieBehaviorPrivateMode(settings.cookiePolicy.geckoValue)
+        GeckoPreferenceController.setGeckoPref(
+            "privacy.donottrackheader.enabled",
+            settings.doNotTrack,
+            GeckoPreferenceController.PREF_BRANCH_USER,
+        )
+        GeckoPreferenceController.setGeckoPref(
+            "privacy.donottrackheader.value",
+            1,
+            GeckoPreferenceController.PREF_BRANCH_USER,
+        )
+    }
+
+    fun clearBrowsingData(
+        options: ClearBrowsingDataOptions,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        var flags = 0L
+        if (options.cookies) {
+            flags = flags or StorageController.ClearFlags.COOKIES or StorageController.ClearFlags.DOM_STORAGES
+        }
+        if (options.cache) {
+            flags = flags or StorageController.ClearFlags.ALL_CACHES
+        }
+        if (flags == 0L) {
+            onResult(Result.success(Unit))
+            return
+        }
+        runtime.storageController.clearData(flags).accept(
+            { onResult(Result.success(Unit)) },
+            { error -> onResult(Result.failure(error ?: IllegalStateException("Could not clear data"))) },
+        )
+    }
+
+    fun clearSiteData(host: String, onResult: (Result<Unit>) -> Unit) {
+        val normalized = PermissionManager.normalizePermissionHost(host) ?: run {
+            onResult(Result.failure(IllegalArgumentException("Invalid site")))
+            return
+        }
+        val flags = StorageController.ClearFlags.COOKIES or
+            StorageController.ClearFlags.DOM_STORAGES or
+            StorageController.ClearFlags.SITE_DATA
+        runtime.storageController.clearDataFromHost(normalized, flags).accept(
+            { onResult(Result.success(Unit)) },
+            { error -> onResult(Result.failure(error ?: IllegalStateException("Could not clear site data"))) },
+        )
+    }
+
+    fun resolvePermissionPrompt(allow: Boolean, remember: Boolean) {
+        val pending = pendingPermission ?: return
+        pendingPermission = null
+        permissionPrompt = null
+
+        if (!allow) {
+            if (remember) rememberDecision(pending.prompt, PermissionDecision.BLOCK)
+            pending.onDecision(false)
+            return
+        }
+
+        if (pending.requireAndroidPermission) {
+            requestAndroidPermissions(pending.prompt.kinds) { granted ->
+                if (granted && remember) rememberDecision(pending.prompt, PermissionDecision.ALLOW)
+                pending.onDecision(granted)
+            }
+        } else {
+            if (remember) rememberDecision(pending.prompt, PermissionDecision.ALLOW)
+            pending.onDecision(true)
+        }
+    }
+
+    fun dismissPermissionPrompt() = resolvePermissionPrompt(allow = false, remember = false)
+
+    private fun rememberDecision(prompt: PermissionPrompt, decision: PermissionDecision) {
+        prompt.kinds.forEach { kind ->
+            permissionManager.setSiteDecision(prompt.host, kind, decision)
+        }
+    }
+
+    private fun installAutofillDelegate() {
+        runtime.autocompleteStorageDelegate = object : Autocomplete.StorageDelegate {
+            override fun onLoginFetch(origin: String): GeckoResult<Array<Autocomplete.LoginEntry>> {
+                val entries = passwordStore.loginsFor(origin)
+                    .map(::toLoginEntry)
+                    .toTypedArray()
+                return GeckoResult.fromValue(entries)
+            }
+
+            override fun onLoginFetch(): GeckoResult<Array<Autocomplete.LoginEntry>> =
+                GeckoResult.fromValue(passwordStore.entries.map(::toLoginEntry).toTypedArray())
+
+            override fun onLoginSave(login: Autocomplete.LoginEntry) {
+                passwordStore.save(
+                    origin = login.origin.orEmpty(),
+                    username = login.username.orEmpty(),
+                    password = login.password.orEmpty(),
+                )
+            }
+        }
+    }
+
+    private fun toLoginEntry(entry: SavedLogin): Autocomplete.LoginEntry =
+        Autocomplete.LoginEntry.Builder()
+            .guid(entry.id)
+            .origin(entry.origin)
+            .formActionOrigin(entry.origin)
+            .username(entry.username)
+            .password(entry.password)
+            .build()
+
+    private fun authorize(
+        uri: String?,
+        kinds: Set<PermissionKind>,
+        requireAndroidPermission: Boolean,
+        onDecision: (Boolean) -> Unit,
+    ) {
+        if (kinds.isEmpty()) {
+            onDecision(false)
+            return
+        }
+        val host = PermissionManager.normalizePermissionHost(uri)
+        if (host == null) {
+            onDecision(false)
+            return
+        }
+        val decisions = kinds.map { permissionManager.decisionFor(host, it) }
+        if (decisions.any { it == PermissionDecision.BLOCK }) {
+            onDecision(false)
+            return
+        }
+        if (decisions.all { it == PermissionDecision.ALLOW }) {
+            if (requireAndroidPermission) {
+                requestAndroidPermissions(kinds, onDecision)
+            } else {
+                onDecision(true)
+            }
+            return
+        }
+
+        if (pendingPermission != null) {
+            onDecision(false)
+            return
+        }
+        val prompt = PermissionPrompt(nextPermissionId++, host, kinds)
+        pendingPermission = PendingPermission(prompt, requireAndroidPermission, onDecision)
+        permissionPrompt = prompt
+    }
+
+    private fun requestAndroidPermissions(
+        kinds: Set<PermissionKind>,
+        onResult: (Boolean) -> Unit,
+    ) {
+        val needed = kinds
+            .flatMap { it.androidPermissions }
+            .distinct()
+            .filterNot {
+                it == android.Manifest.permission.POST_NOTIFICATIONS && Build.VERSION.SDK_INT < 33
+            }
+            .filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (needed.isEmpty()) {
+            onResult(true)
+            return
+        }
+        val requester = androidPermissionRequester
+        if (requester == null) {
+            onResult(false)
+            return
+        }
+        requester(needed.toTypedArray()) { grants ->
+            onResult(needed.all { grants[it] == true })
+        }
+    }
+
     fun installExtension(uri: String, onResult: (Result<WebExtension?>) -> Unit) {
         AlyaGeckoRuntime.approveNextInstall()
         runtime.webExtensionController
@@ -364,6 +599,9 @@ class BrowserSessionHost(
         session.progressDelegate = progressDelegate(id)
         session.contentDelegate = contentDelegate(id)
         session.permissionDelegate = permissionDelegate()
+        activityContext?.let { activity ->
+            session.selectionActionDelegate = PermissionAwareSelectionDelegate(activity, permissionManager)
+        }
         session.setActive(id == activeTabId)
         return engine
     }
@@ -479,12 +717,101 @@ class BrowserSessionHost(
             session: GeckoSession,
             permission: GeckoSession.PermissionDelegate.ContentPermission,
         ): GeckoResult<Int> {
-            val result = when (permission.permission) {
-                GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE ->
-                    GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
-                else -> GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+            val kind = when (permission.permission) {
+                GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> PermissionKind.LOCATION
+                GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> PermissionKind.NOTIFICATIONS
+                else -> null
             }
-            return GeckoResult.fromValue(result)
+            if (kind == null) {
+                val value = when (permission.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE ->
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                    else -> GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                }
+                return GeckoResult.fromValue(value)
+            }
+
+            val result = GeckoResult<Int>()
+            authorize(
+                uri = permission.uri,
+                kinds = setOf(kind),
+                requireAndroidPermission = true,
+            ) { allowed ->
+                result.complete(
+                    if (allowed) {
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                    } else {
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                    },
+                )
+            }
+            return result
+        }
+
+        override fun onMediaPermissionRequest(
+            session: GeckoSession,
+            uri: String,
+            videoSources: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+            audioSources: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+            callback: GeckoSession.PermissionDelegate.MediaCallback,
+        ) {
+            val videos = videoSources.orEmpty()
+            val audios = audioSources.orEmpty()
+            if (videos.any { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_SCREEN }) {
+                callback.reject()
+                return
+            }
+            val kinds = buildSet {
+                if (videos.any { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_CAMERA }) {
+                    add(PermissionKind.CAMERA)
+                }
+                if (audios.any {
+                        it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_MICROPHONE ||
+                            it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_AUDIOCAPTURE
+                    }
+                ) {
+                    add(PermissionKind.MICROPHONE)
+                }
+            }
+            if (kinds.isEmpty()) {
+                callback.reject()
+                return
+            }
+            authorize(uri, kinds, requireAndroidPermission = true) { allowed ->
+                if (!allowed) {
+                    callback.reject()
+                    return@authorize
+                }
+                val video = videos.firstOrNull {
+                    it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_CAMERA
+                }
+                val audio = audios.firstOrNull {
+                    it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_MICROPHONE ||
+                        it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_AUDIOCAPTURE
+                }
+                if (video == null && audio == null) {
+                    callback.reject()
+                } else {
+                    callback.grant(video, audio)
+                }
+            }
+        }
+
+        override fun onAndroidPermissionsRequest(
+            session: GeckoSession,
+            permissions: Array<out String>?,
+            callback: GeckoSession.PermissionDelegate.Callback,
+        ) {
+            val kinds = permissions.orEmpty()
+                .mapNotNull(PermissionKind::fromAndroidPermission)
+                .toSet()
+            if (kinds.isEmpty() || kinds.any { permissionManager.defaultFor(it) == PermissionDecision.BLOCK }) {
+                callback.reject()
+                return
+            }
+            requestAndroidPermissions(kinds) { granted ->
+                if (granted) callback.grant() else callback.reject()
+            }
         }
     }
 
@@ -563,9 +890,15 @@ object AlyaGeckoRuntime {
             .webFontsEnabled(true)
             .extensionsProcessEnabled(true)
             .extensionsWebAPIEnabled(true)
+            .globalPrivacyControlEnabled(true)
+            .loginAutofillEnabled(true)
+            .fissionEnabled(true)
             .contentBlocking(contentBlocking)
             .build()
         val created = GeckoRuntime.create(context, settings)
+        created.settings.setWebContentIsolationStrategy(
+            GeckoRuntimeSettings.STRATEGY_ISOLATE_HIGH_VALUE,
+        )
         if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             GeckoPreferenceController.setGeckoPref(
                 "xpinstall.signatures.required",
