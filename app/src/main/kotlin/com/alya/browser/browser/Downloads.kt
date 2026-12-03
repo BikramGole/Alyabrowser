@@ -61,6 +61,20 @@ class Downloads(context: Context) {
         entries = remaining
     }
 
+    fun clearAll() {
+        val removed = entries
+        if (removed.isEmpty()) return
+        entries = emptyList()
+        Thread(
+            {
+                removed.mapNotNull { it.path }.distinct().forEach { path ->
+                    runCatching { File(path).delete() }
+                }
+            },
+            "alya-download-clear",
+        ).start()
+    }
+
     private fun download(entry: DownloadEntry, response: WebResponse) {
         val directory = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: appContext.filesDir
