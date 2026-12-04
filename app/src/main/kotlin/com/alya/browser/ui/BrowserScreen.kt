@@ -794,6 +794,30 @@ fun BrowserScreen(
             onSearchEngineChange = onSearchEngineChange,
             tabLayout = tabLayout,
             onTabLayoutChange = onTabLayoutChange,
+            onOpenPrivacy = {
+                showSettings = false
+                showPrivacy = true
+            },
+            onOpenExtensions = {
+                showSettings = false
+                showExtensions = true
+            },
+            onOpenAssistant = {
+                showSettings = false
+                showAssistant = true
+            },
+            onOpenDownloads = {
+                showSettings = false
+                showDownloads = true
+            },
+            onOpenPasswords = {
+                showSettings = false
+                showPasswords = true
+            },
+            onOpenHistory = {
+                showSettings = false
+                showHistory = true
+            },
             onDismiss = { showSettings = false },
         )
 
