@@ -47,6 +47,7 @@ data class BrowserTab(
     val lastError: String? = null,
     val favicon: Bitmap? = null,
     val incognito: Boolean = false,
+    val webAppManifest: WebAppManifest? = null,
 )
 
 private data class TabEngine(
@@ -123,6 +124,11 @@ class BrowserSessionHost(
         private set
     var permissionPrompt by mutableStateOf<PermissionPrompt?>(null)
         private set
+    var splitTabId by mutableStateOf<Long?>(null)
+        private set
+
+    val splitTab: BrowserTab?
+        get() = splitTabId?.let { id -> tabs.firstOrNull { it.id == id } }
 
     private val autoScrollTick = object : Runnable {
         override fun run() {
@@ -152,6 +158,7 @@ class BrowserSessionHost(
 
     fun openTab(incognito: Boolean = false): Long {
         stopAutoScroll()
+        splitTabId = null
         val id = nextId++
         tabs = tabs + BrowserTab(id, incognito = incognito)
         activeTabId = id
@@ -161,12 +168,13 @@ class BrowserSessionHost(
     }
 
     fun selectTab(id: Long) {
-        if (tabs.any { it.id == id }) {
-            if (activeTabId != id) stopAutoScroll()
-            activeTabId = id
-            markRecent(id)
-            syncActiveState()
-        }
+        val selected = tabs.firstOrNull { it.id == id } ?: return
+        if (activeTabId != id) stopAutoScroll()
+        if (splitTabId == id) splitTabId = activeTabId
+        if (selected.url.isBlank()) splitTabId = null
+        activeTabId = id
+        markRecent(id)
+        syncActiveState()
     }
 
     fun selectNextTab() = cycleTab(1)
@@ -177,13 +185,35 @@ class BrowserSessionHost(
         val next = adjacentTabId(tabs.map { it.id }, activeTabId, step) ?: return
         if (next == activeTabId) return
         stopAutoScroll()
+        if (splitTabId == next) splitTabId = activeTabId
+        if (tabs.firstOrNull { it.id == next }?.url.isNullOrBlank()) splitTabId = null
         activeTabId = next
         markRecent(next)
         syncActiveState()
     }
 
+    fun toggleSplitScreen() {
+        if (splitTabId != null) {
+            splitTabId = null
+            syncActiveState()
+            return
+        }
+        val current = activeTab ?: return
+        if (current.url.isBlank()) return
+        val candidate = (
+            recentTabIds.filter { it != current.id } + tabs.map { it.id }
+            )
+            .distinct()
+            .mapNotNull { id -> tabs.firstOrNull { it.id == id } }
+            .firstOrNull { it.id != current.id && it.url.isNotBlank() }
+            ?: return
+        splitTabId = candidate.id
+        syncActiveState()
+    }
+
     fun closeTab(id: Long) {
         if (id == activeTabId) stopAutoScroll()
+        if (splitTabId == id) splitTabId = null
         if (tabs.size == 1) {
             val onlyId = tabs.first().id
             engines.remove(onlyId)?.let { engine ->
@@ -192,6 +222,7 @@ class BrowserSessionHost(
             }
             tabs = listOf(BrowserTab(onlyId))
             activeTabId = onlyId
+            splitTabId = null
             recentTabIds.clear()
             recentTabIds += onlyId
             syncActiveState()
@@ -207,6 +238,7 @@ class BrowserSessionHost(
         tabs = tabs.filterNot { it.id == id }
         recentTabIds.remove(id)
         if (activeTabId == id) {
+            splitTabId = null
             val next = chooseTabAfterClose(tabs.map { it.id }, recentTabIds, closingIndex)
                 ?: return
             activeTabId = next
@@ -215,10 +247,10 @@ class BrowserSessionHost(
         syncActiveState()
     }
 
-    fun browserViewFor(id: Long): View = engines[id]?.view ?: createEngine(id).view
-
-    fun detachView(id: Long) {
-        engines[id]?.view?.let(::detach)
+    fun browserViewFor(id: Long): View {
+        val view = engines[id]?.view ?: createEngine(id).view
+        (view.parent as? ViewGroup)?.removeView(view)
+        return view
     }
 
     fun navigate(id: Long, destination: String) {
@@ -333,6 +365,18 @@ class BrowserSessionHost(
                 val text = content?.trim()?.takeIf(String::isNotEmpty)?.take(bounded)
                 onResult(text)
             }
+    }
+
+    fun capturePage(id: Long, onResult: (Bitmap?) -> Unit) {
+        val engine = engines[id]
+        if (engine == null) {
+            onResult(null)
+            return
+        }
+        engine.view.capturePixels().accept(
+            { bitmap -> onResult(bitmap) },
+            { onResult(null) },
+        )
     }
 
     fun applyPrivacySettings(settings: PrivacySettings) {
@@ -671,6 +715,7 @@ class BrowserSessionHost(
                     progress = 0,
                     lastError = null,
                     favicon = null,
+                    webAppManifest = null,
                 )
             }
         }
@@ -709,6 +754,13 @@ class BrowserSessionHost(
 
         override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
             onDownload?.invoke(response)
+        }
+
+        override fun onWebAppManifest(session: GeckoSession, manifest: org.json.JSONObject) {
+            val pageUrl = tabs.firstOrNull { it.id == id }?.url
+            update(id) {
+                it.copy(webAppManifest = WebAppManifest.fromJson(manifest, pageUrl))
+            }
         }
     }
 
@@ -823,7 +875,7 @@ class BrowserSessionHost(
 
     private fun syncActiveState() {
         engines.forEach { (id, engine) ->
-            engine.session.setActive(id == activeTabId)
+            engine.session.setActive(id == activeTabId || id == splitTabId)
         }
     }
 
@@ -858,9 +910,19 @@ object AlyaGeckoRuntime {
     private var runtime: GeckoRuntime? = null
     @Volatile
     private var userApprovedInstall = false
+    @Volatile
+    private var notificationCenter: WebNotificationCenter? = null
 
     fun approveNextInstall() {
         userApprovedInstall = true
+    }
+
+    fun handleWebNotificationClick(key: String?, action: String?) {
+        notificationCenter?.handleClick(key, action)
+    }
+
+    fun clearWebNotifications() {
+        notificationCenter?.clearActive()
     }
 
     fun setPreferredColorScheme(isLight: Boolean) {
@@ -896,6 +958,9 @@ object AlyaGeckoRuntime {
             .contentBlocking(contentBlocking)
             .build()
         val created = GeckoRuntime.create(context, settings)
+        val notifications = WebNotificationCenter(context)
+        notificationCenter = notifications
+        created.webNotificationDelegate = notifications
         created.settings.setWebContentIsolationStrategy(
             GeckoRuntimeSettings.STRATEGY_ISOLATE_HIGH_VALUE,
         )
