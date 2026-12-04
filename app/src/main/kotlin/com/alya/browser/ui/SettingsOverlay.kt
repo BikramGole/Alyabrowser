@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -131,6 +132,7 @@ fun SettingsOverlay(
     onOpenAssistant: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenPasswords: () -> Unit,
+    onOpenBlockedSites: () -> Unit,
     onOpenHistory: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -201,6 +203,7 @@ fun SettingsOverlay(
                             onOpenTabs = { page = SettingsPage.TABS },
                             onOpenDownloads = onOpenDownloads,
                             onOpenPasswords = onOpenPasswords,
+                            onOpenBlockedSites = onOpenBlockedSites,
                             onOpenHistoryData = { page = SettingsPage.HISTORY_DATA },
                             onOpenAccessibility = { page = SettingsPage.ACCESSIBILITY },
                             onOpenAbout = { page = SettingsPage.ABOUT },
@@ -315,6 +318,7 @@ private fun SettingsHub(
     onOpenTabs: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenPasswords: () -> Unit,
+    onOpenBlockedSites: () -> Unit,
     onOpenHistoryData: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -373,6 +377,12 @@ private fun SettingsHub(
             title = "Passwords & Autofill",
             subtitle = "Saved passwords and form filling",
             onClick = onOpenPasswords,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Block,
+            title = "Blocked sites",
+            subtitle = "Password-protected site blocklist",
+            onClick = onOpenBlockedSites,
         )
         SettingsHubRow(
             icon = Icons.Rounded.History,
