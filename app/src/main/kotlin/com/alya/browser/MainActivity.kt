@@ -39,6 +39,7 @@ import com.alya.browser.browser.HomeLinks
 import com.alya.browser.browser.PasswordStore
 import com.alya.browser.browser.PermissionManager
 import com.alya.browser.browser.PrivacySettings
+import com.alya.browser.browser.SiteBlocklist
 import com.alya.browser.browser.AlyaGeckoRuntime
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.browser.SearchEngineSettings
@@ -183,6 +184,7 @@ private fun AlyaBrowser(
     val privacySettings = remember(prefs) { PrivacySettings(prefs) }
     val permissionManager = remember(prefs) { PermissionManager(prefs) }
     val passwordStore = remember(prefs) { PasswordStore(prefs) }
+    val siteBlocklist = remember(prefs) { SiteBlocklist(prefs) }
     val webAppStore = remember(prefs) { WebAppStore(prefs) }
     var notificationPermissionGranted by remember {
         mutableStateOf(
@@ -205,12 +207,13 @@ private fun AlyaBrowser(
         androidPermissionContinuation?.invoke(grants)
         androidPermissionContinuation = null
     }
-    val browser = remember(activity, history, downloads, privacySettings, permissionManager, passwordStore) {
+    val browser = remember(activity, history, downloads, privacySettings, permissionManager, passwordStore, siteBlocklist) {
         BrowserSessionHost(
             activity,
             privacySettings = privacySettings,
             permissionManager = permissionManager,
             passwordStore = passwordStore,
+            siteBlocklist = siteBlocklist,
             onPageVisited = { url, title -> history.record(url, title) },
             onDownload = downloads::enqueue,
             androidPermissionRequester = { permissions, onResult ->
@@ -412,6 +415,7 @@ private fun AlyaBrowser(
         privacySettings = privacySettings,
         permissionManager = permissionManager,
         passwordStore = passwordStore,
+        siteBlocklist = siteBlocklist,
         onClearBrowsingData = { options ->
             if (options.history) history.clear()
             if (options.downloads) downloads.clearAll()
