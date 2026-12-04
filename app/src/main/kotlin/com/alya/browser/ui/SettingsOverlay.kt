@@ -1,9 +1,10 @@
 package com.alya.browser.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,11 +29,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +55,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,6 +81,42 @@ import com.alya.browser.ui.theme.AlyaPanel
 import com.alya.browser.ui.theme.AlyaTextPrime
 import com.alya.browser.ui.theme.palette
 
+private enum class SettingsPage {
+    HUB,
+    GENERAL,
+    APPEARANCE,
+    SEARCH_ENGINE,
+    TABS,
+    ACCESSIBILITY,
+    HISTORY_DATA,
+    ABOUT,
+    ;
+
+    val title: String
+        get() = when (this) {
+            HUB -> "Settings"
+            GENERAL -> "General"
+            APPEARANCE -> "Appearance"
+            SEARCH_ENGINE -> "Search Engine"
+            TABS -> "Tabs"
+            ACCESSIBILITY -> "Accessibility"
+            HISTORY_DATA -> "History & Data"
+            ABOUT -> "About Alya"
+        }
+
+    val subtitle: String
+        get() = when (this) {
+            HUB -> "Make Alya feel like yours."
+            GENERAL -> "Homepage, startup, default browser"
+            APPEARANCE -> "Themes, horizontal/vertical tabs, toolbar"
+            SEARCH_ENGINE -> "Default search engine and suggestions"
+            TABS -> "Tab behavior, groups, sessions"
+            ACCESSIBILITY -> "Font size, reader mode, page zoom"
+            HISTORY_DATA -> "History, cache, cookies, clear data"
+            ABOUT -> "Version, updates, licenses"
+        }
+}
+
 @Composable
 fun SettingsOverlay(
     visible: Boolean,
@@ -72,8 +126,24 @@ fun SettingsOverlay(
     onSearchEngineChange: (SearchEngine) -> Unit,
     tabLayout: TabLayout,
     onTabLayoutChange: (TabLayout) -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenExtensions: () -> Unit,
+    onOpenAssistant: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenPasswords: () -> Unit,
+    onOpenHistory: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var page by remember { mutableStateOf(SettingsPage.HUB) }
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(visible) {
+        if (!visible) page = SettingsPage.HUB
+    }
+    LaunchedEffect(page) {
+        scrollState.scrollTo(0)
+    }
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(160)),
@@ -93,7 +163,7 @@ fun SettingsOverlay(
             Surface(
                 color = AlyaPanel,
                 shape = RoundedCornerShape(22.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AlyaBorder),
+                border = BorderStroke(1.dp, AlyaBorder),
                 shadowElevation = 18.dp,
                 modifier = Modifier
                     .padding(16.dp)
@@ -108,129 +178,424 @@ fun SettingsOverlay(
             ) {
                 Column(
                     modifier = Modifier
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(AlyaAccentSoft, RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Rounded.Settings,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = AlyaAccent,
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Settings",
-                                color = AlyaTextPrime,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "Make Alya feel like yours.",
-                                color = AlyaMuted,
-                                fontSize = 10.5.sp,
-                            )
-                        }
-                        Surface(
-                            onClick = onDismiss,
-                            color = AlyaElevated,
-                            shape = CircleShape,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Close settings",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = AlyaMuted,
-                                )
-                            }
-                        }
-                    }
+                    SettingsHeader(
+                        page = page,
+                        onBack = { page = SettingsPage.HUB },
+                        onDismiss = onDismiss,
+                    )
 
                     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
 
-                    SectionLabel("APPEARANCE")
-                    Text(
-                        "Theme",
-                        color = AlyaTextPrime,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-
-                    AlyaPaletteId.entries.forEach { id ->
-                        ThemeOption(
-                            id = id,
-                            selected = id == paletteId,
-                            onClick = { onPaletteChange(id) },
+                    when (page) {
+                        SettingsPage.HUB -> SettingsHub(
+                            onOpenGeneral = { page = SettingsPage.GENERAL },
+                            onOpenAppearance = { page = SettingsPage.APPEARANCE },
+                            onOpenSearchEngine = { page = SettingsPage.SEARCH_ENGINE },
+                            onOpenPrivacy = onOpenPrivacy,
+                            onOpenExtensions = onOpenExtensions,
+                            onOpenAssistant = onOpenAssistant,
+                            onOpenTabs = { page = SettingsPage.TABS },
+                            onOpenDownloads = onOpenDownloads,
+                            onOpenPasswords = onOpenPasswords,
+                            onOpenHistoryData = { page = SettingsPage.HISTORY_DATA },
+                            onOpenAccessibility = { page = SettingsPage.ACCESSIBILITY },
+                            onOpenAbout = { page = SettingsPage.ABOUT },
                         )
+                        SettingsPage.GENERAL -> GeneralSettings()
+                        SettingsPage.APPEARANCE -> AppearanceSettings(
+                            paletteId = paletteId,
+                            onPaletteChange = onPaletteChange,
+                            tabLayout = tabLayout,
+                            onTabLayoutChange = onTabLayoutChange,
+                        )
+                        SettingsPage.SEARCH_ENGINE -> SearchEngineSettings(
+                            searchEngine = searchEngine,
+                            onSearchEngineChange = onSearchEngineChange,
+                        )
+                        SettingsPage.TABS -> TabsSettings()
+                        SettingsPage.ACCESSIBILITY -> AccessibilitySettings()
+                        SettingsPage.HISTORY_DATA -> HistoryDataSettings(
+                            onOpenHistory = onOpenHistory,
+                            onOpenPrivacy = onOpenPrivacy,
+                        )
+                        SettingsPage.ABOUT -> AboutSettings()
                     }
 
-                    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
-
-                    SectionLabel("BROWSER")
-                    Text(
-                        "Tab bar",
-                        color = AlyaTextPrime,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    TabLayoutSelector(
-                        current = tabLayout,
-                        onSelect = onTabLayoutChange,
-                    )
-                    SearchEngineSelector(
-                        current = searchEngine,
-                        onSelect = onSearchEngineChange,
-                    )
-                    InfoRow(
-                        icon = Icons.Rounded.Settings,
-                        label = "Start page",
-                        value = "Alya Home",
-                    )
-                    InfoRow(
-                        icon = Icons.Rounded.Security,
-                        label = "Tracking protection",
-                        value = "Strict (built-in)",
-                    )
-                    Text(
-                        "Alya uses GeckoView's strict Enhanced Tracking Protection and built-in disconnector lists to block ads and cross-site trackers. No separate blocklist download is required.",
-                        color = AlyaMuted,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp,
-                    )
-
-                    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
-
-                    SectionLabel("ABOUT")
-                    Text(
-                        "AlyaBrowser",
-                        color = AlyaTextPrime,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "A local-first browser shell with voice and an on-demand assistant. No account required.",
-                        color = AlyaMuted,
-                        fontSize = 10.5.sp,
-                        lineHeight = 15.sp,
-                    )
                     Spacer(Modifier.height(2.dp))
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SettingsHeader(
+    page: SettingsPage,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (page == SettingsPage.HUB) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(AlyaAccentSoft, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Settings,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = AlyaAccent,
+                )
+            }
+        } else {
+            Surface(
+                onClick = onBack,
+                color = AlyaElevated,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to settings",
+                        modifier = Modifier.size(18.dp),
+                        tint = AlyaMuted,
+                    )
+                }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                page.title,
+                color = AlyaTextPrime,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                page.subtitle,
+                color = AlyaMuted,
+                fontSize = 10.5.sp,
+            )
+        }
+        Surface(
+            onClick = onDismiss,
+            color = AlyaElevated,
+            shape = CircleShape,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Close settings",
+                    modifier = Modifier.size(16.dp),
+                    tint = AlyaMuted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsHub(
+    onOpenGeneral: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenSearchEngine: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenExtensions: () -> Unit,
+    onOpenAssistant: () -> Unit,
+    onOpenTabs: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenPasswords: () -> Unit,
+    onOpenHistoryData: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsHubRow(
+            icon = Icons.Rounded.Tune,
+            title = "General",
+            subtitle = "Homepage, startup, default browser",
+            onClick = onOpenGeneral,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Palette,
+            title = "Appearance",
+            subtitle = "Themes, horizontal/vertical tabs, toolbar",
+            onClick = onOpenAppearance,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Search,
+            title = "Search Engine",
+            subtitle = "Default search engine and suggestions",
+            onClick = onOpenSearchEngine,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Shield,
+            title = "Privacy & Security",
+            subtitle = "Ad blocker, trackers, cookies, permissions",
+            onClick = onOpenPrivacy,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Extension,
+            title = "Extensions",
+            subtitle = "Install and manage extensions",
+            onClick = onOpenExtensions,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.SmartToy,
+            title = "AI Assistant",
+            subtitle = "API configuration, model, AI preferences",
+            onClick = onOpenAssistant,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Tab,
+            title = "Tabs",
+            subtitle = "Tab behavior, groups, sessions",
+            onClick = onOpenTabs,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Download,
+            title = "Downloads",
+            subtitle = "Download location and preferences",
+            onClick = onOpenDownloads,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Key,
+            title = "Passwords & Autofill",
+            subtitle = "Saved passwords and form filling",
+            onClick = onOpenPasswords,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.History,
+            title = "History & Data",
+            subtitle = "History, cache, cookies, clear data",
+            onClick = onOpenHistoryData,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Accessibility,
+            title = "Accessibility",
+            subtitle = "Font size, reader mode, page zoom",
+            onClick = onOpenAccessibility,
+        )
+        SettingsHubRow(
+            icon = Icons.Rounded.Info,
+            title = "About Alya",
+            subtitle = "Version, updates, licenses",
+            onClick = onOpenAbout,
+        )
+    }
+}
+
+@Composable
+private fun SettingsHubRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = AlyaElevated,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, AlyaBorder.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(AlyaAccentSoft, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = AlyaAccent,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = AlyaTextPrime,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    subtitle,
+                    color = AlyaMuted,
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = AlyaMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeneralSettings() {
+    SectionLabel("HOME & STARTUP")
+    InfoRow(Icons.Rounded.Tab, "Homepage", "Alya Home")
+    InfoRow(Icons.Rounded.Tab, "Startup", "New tab on launch")
+    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+    SectionLabel("DEFAULT BROWSER")
+    Text(
+        "Alya can be set as the default browser from Android's system settings. This screen cannot change the system default.",
+        color = AlyaMuted,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+    )
+}
+
+@Composable
+private fun AppearanceSettings(
+    paletteId: AlyaPaletteId,
+    onPaletteChange: (AlyaPaletteId) -> Unit,
+    tabLayout: TabLayout,
+    onTabLayoutChange: (TabLayout) -> Unit,
+) {
+    SectionLabel("THEME")
+    Text(
+        "Theme",
+        color = AlyaTextPrime,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    AlyaPaletteId.entries.forEach { id ->
+        ThemeOption(
+            id = id,
+            selected = id == paletteId,
+            onClick = { onPaletteChange(id) },
+        )
+    }
+    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+    SectionLabel("TABS")
+    Text(
+        "Tab bar",
+        color = AlyaTextPrime,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    TabLayoutSelector(
+        current = tabLayout,
+        onSelect = onTabLayoutChange,
+    )
+    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+    SectionLabel("TOOLBAR")
+    InfoRow(Icons.Rounded.Settings, "Toolbar", "Address bar with menu")
+    Text(
+        "Toolbar customization is planned for a future update.",
+        color = AlyaMuted,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+    )
+}
+
+@Composable
+private fun SearchEngineSettings(
+    searchEngine: SearchEngine,
+    onSearchEngineChange: (SearchEngine) -> Unit,
+) {
+    SectionLabel("DEFAULT ENGINE")
+    SearchEngineSelector(
+        current = searchEngine,
+        onSelect = onSearchEngineChange,
+    )
+    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+    SectionLabel("SUGGESTIONS")
+    InfoRow(Icons.Rounded.Search, "Search suggestions", "Coming soon")
+    Text(
+        "Suggestion fetching is not enabled yet; typed queries go straight to the selected engine.",
+        color = AlyaMuted,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+    )
+}
+
+@Composable
+private fun TabsSettings() {
+    SectionLabel("BEHAVIOR")
+    InfoRow(Icons.Rounded.Tab, "Close behavior", "Most recent tab activates")
+    InfoRow(Icons.Rounded.Tab, "Restore on launch", "Not persisted yet")
+    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+    SectionLabel("GROUPS & SESSIONS")
+    InfoRow(Icons.Rounded.Tab, "Tab groups", "Coming soon")
+    InfoRow(Icons.Rounded.Tab, "Saved sessions", "Coming soon")
+}
+
+@Composable
+private fun AccessibilitySettings() {
+    SectionLabel("READING")
+    InfoRow(Icons.Rounded.Accessibility, "Font size", "System default")
+    InfoRow(Icons.Rounded.Accessibility, "Page zoom", "Pinch to zoom")
+    InfoRow(Icons.Rounded.Accessibility, "Reader mode", "Available from the menu")
+    Text(
+        "Dedicated font-size and page-zoom controls are planned for a future update.",
+        color = AlyaMuted,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+    )
+}
+
+@Composable
+private fun HistoryDataSettings(
+    onOpenHistory: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+) {
+    SectionLabel("HISTORY & DATA")
+    SettingsHubRow(
+        icon = Icons.Rounded.History,
+        title = "Browsing history",
+        subtitle = "View and clear recorded history",
+        onClick = onOpenHistory,
+    )
+    SettingsHubRow(
+        icon = Icons.Rounded.Shield,
+        title = "Cookies, cache & site data",
+        subtitle = "Clear data and manage permissions",
+        onClick = onOpenPrivacy,
+    )
+}
+
+@Composable
+private fun AboutSettings() {
+    val context = LocalContext.current
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "Unknown"
+    }
+    SectionLabel("ALYA BROWSER")
+    InfoRow(Icons.Rounded.Info, "Version", versionName)
+    InfoRow(Icons.Rounded.Info, "Updates", "Debug build")
+    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+    SectionLabel("LEGAL")
+    InfoRow(Icons.Rounded.Info, "Licenses", "Open-source components")
+    Text(
+        "A local-first browser shell with voice and an on-demand assistant. No account required.",
+        color = AlyaMuted,
+        fontSize = 10.5.sp,
+        lineHeight = 15.sp,
+    )
 }
 
 @Composable
@@ -255,7 +620,7 @@ private fun ThemeOption(
         onClick = onClick,
         color = if (selected) AlyaAccentSoft else AlyaElevated,
         shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(
+        border = BorderStroke(
             1.dp,
             if (selected) AlyaAccent.copy(alpha = 0.65f) else AlyaBorder.copy(alpha = 0.7f),
         ),
@@ -317,7 +682,7 @@ private fun TabLayoutSelector(
                 onClick = { onSelect(option) },
                 color = if (selected) AlyaAccentSoft else AlyaElevated,
                 shape = RoundedCornerShape(12.dp),
-                border = androidx.compose.foundation.BorderStroke(
+                border = BorderStroke(
                     1.dp,
                     if (selected) AlyaAccent.copy(alpha = 0.65f) else AlyaBorder.copy(alpha = 0.7f),
                 ),
@@ -443,7 +808,7 @@ private fun SearchEngineSelector(
 
 @Composable
 private fun InfoRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String,
 ) {
