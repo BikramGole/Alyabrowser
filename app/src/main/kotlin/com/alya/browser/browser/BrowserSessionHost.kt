@@ -126,6 +126,10 @@ class BrowserSessionHost(
         private set
     var splitTabId by mutableStateOf<Long?>(null)
         private set
+    var contentFullScreen by mutableStateOf(false)
+        private set
+
+    private var fullScreenSession: GeckoSession? = null
 
     val splitTab: BrowserTab?
         get() = splitTabId?.let { id -> tabs.firstOrNull { it.id == id } }
@@ -157,6 +161,7 @@ class BrowserSessionHost(
         get() = tabs.firstOrNull { it.id == activeTabId }
 
     fun openTab(incognito: Boolean = false): Long {
+        if (contentFullScreen) exitContentFullScreen()
         stopAutoScroll()
         splitTabId = null
         val id = nextId++
@@ -169,6 +174,7 @@ class BrowserSessionHost(
 
     fun selectTab(id: Long) {
         val selected = tabs.firstOrNull { it.id == id } ?: return
+        if (contentFullScreen) exitContentFullScreen()
         if (activeTabId != id) stopAutoScroll()
         if (splitTabId == id) splitTabId = activeTabId
         if (selected.url.isBlank()) splitTabId = null
@@ -212,6 +218,9 @@ class BrowserSessionHost(
     }
 
     fun closeTab(id: Long) {
+        if (contentFullScreen && engines[id]?.session == fullScreenSession) {
+            exitContentFullScreen()
+        }
         if (id == activeTabId) stopAutoScroll()
         if (splitTabId == id) splitTabId = null
         if (tabs.size == 1) {
@@ -245,6 +254,20 @@ class BrowserSessionHost(
             markRecent(next)
         }
         syncActiveState()
+    }
+
+    fun exitContentFullScreen() {
+        val session = fullScreenSession
+        fullScreenSession = null
+        contentFullScreen = false
+        session?.exitFullScreen()
+        requestContentFocus()
+    }
+
+    fun requestContentFocus(id: Long = activeTabId) {
+        val engine = engines[id] ?: return
+        engine.session.setFocused(id == activeTabId)
+        engine.view.requestFocus()
     }
 
     fun browserViewFor(id: Long): View {
@@ -646,7 +669,18 @@ class BrowserSessionHost(
         activityContext?.let { activity ->
             session.selectionActionDelegate = PermissionAwareSelectionDelegate(activity, permissionManager)
         }
-        session.setActive(id == activeTabId)
+        session.setActive(id == activeTabId || id == splitTabId)
+        session.setFocused(id == activeTabId)
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(attached: View) {
+                if (id == activeTabId) {
+                    attached.requestFocus()
+                    session.setFocused(true)
+                }
+            }
+
+            override fun onViewDetachedFromWindow(attached: View) = Unit
+        })
         return engine
     }
 
@@ -754,6 +788,11 @@ class BrowserSessionHost(
 
         override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
             onDownload?.invoke(response)
+        }
+
+        override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+            fullScreenSession = if (fullScreen) session else null
+            contentFullScreen = fullScreen
         }
 
         override fun onWebAppManifest(session: GeckoSession, manifest: org.json.JSONObject) {
@@ -876,6 +915,8 @@ class BrowserSessionHost(
     private fun syncActiveState() {
         engines.forEach { (id, engine) ->
             engine.session.setActive(id == activeTabId || id == splitTabId)
+            engine.session.setFocused(id == activeTabId)
+            if (id == activeTabId) engine.view.requestFocus()
         }
     }
 
