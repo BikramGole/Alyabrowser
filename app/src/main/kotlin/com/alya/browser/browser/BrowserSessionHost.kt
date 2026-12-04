@@ -90,6 +90,12 @@ private class PermissionAwareSelectionDelegate(
     }
 }
 
+data class BlockedNavigation(
+    val tabId: Long,
+    val url: String,
+    val host: String,
+)
+
 /** Owns independent GeckoView sessions and their navigation state for each tab. */
 @androidx.annotation.OptIn(markerClass = [ExperimentalGeckoViewApi::class])
 class BrowserSessionHost(
@@ -97,6 +103,7 @@ class BrowserSessionHost(
     private val privacySettings: PrivacySettings,
     private val permissionManager: PermissionManager,
     private val passwordStore: PasswordStore,
+    private val siteBlocklist: SiteBlocklist,
     private val androidPermissionRequester: ((
         Array<String>,
         (Map<String, Boolean>) -> Unit,
@@ -127,6 +134,8 @@ class BrowserSessionHost(
     var splitTabId by mutableStateOf<Long?>(null)
         private set
     var contentFullScreen by mutableStateOf(false)
+        private set
+    var blockedNavigation by mutableStateOf<BlockedNavigation?>(null)
         private set
 
     private var fullScreenSession: GeckoSession? = null
@@ -161,6 +170,7 @@ class BrowserSessionHost(
         get() = tabs.firstOrNull { it.id == activeTabId }
 
     fun openTab(incognito: Boolean = false): Long {
+        blockedNavigation = null
         if (contentFullScreen) exitContentFullScreen()
         stopAutoScroll()
         splitTabId = null
@@ -174,6 +184,7 @@ class BrowserSessionHost(
 
     fun selectTab(id: Long) {
         val selected = tabs.firstOrNull { it.id == id } ?: return
+        blockedNavigation = null
         if (contentFullScreen) exitContentFullScreen()
         if (activeTabId != id) stopAutoScroll()
         if (splitTabId == id) splitTabId = activeTabId
@@ -218,6 +229,7 @@ class BrowserSessionHost(
     }
 
     fun closeTab(id: Long) {
+        if (blockedNavigation?.tabId == id) blockedNavigation = null
         if (contentFullScreen && engines[id]?.session == fullScreenSession) {
             exitContentFullScreen()
         }
@@ -270,6 +282,10 @@ class BrowserSessionHost(
         engine.view.requestFocus()
     }
 
+    fun dismissBlockedNavigation() {
+        blockedNavigation = null
+    }
+
     fun browserViewFor(id: Long): View {
         val view = engines[id]?.view ?: createEngine(id).view
         (view.parent as? ViewGroup)?.removeView(view)
@@ -279,6 +295,11 @@ class BrowserSessionHost(
     fun navigate(id: Long, destination: String) {
         val uri = Uri.parse(destination)
         if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
+        if (siteBlocklist.isBlocked(uri.toString())) {
+            blockedNavigation = BlockedNavigation(id, uri.toString(), uri.host.orEmpty())
+            return
+        }
+        blockedNavigation = null
         if (id == activeTabId) stopAutoScroll()
         update(id) {
             it.copy(
@@ -709,12 +730,14 @@ class BrowserSessionHost(
             session: GeckoSession,
             request: GeckoSession.NavigationDelegate.LoadRequest,
         ): GeckoResult<AllowOrDeny> {
-            val scheme = runCatching { Uri.parse(request.uri).scheme }.getOrNull()
-            return if (scheme in setOf("http", "https", "about")) {
-                GeckoResult.allow()
-            } else {
-                GeckoResult.deny()
+            val parsed = runCatching { Uri.parse(request.uri) }.getOrNull()
+            val scheme = parsed?.scheme
+            if (scheme !in setOf("http", "https", "about")) return GeckoResult.deny()
+            if (scheme != "about" && siteBlocklist.isBlocked(request.uri)) {
+                blockedNavigation = BlockedNavigation(id, request.uri, parsed?.host.orEmpty())
+                return GeckoResult.deny()
             }
+            return GeckoResult.allow()
         }
 
         override fun onNewSession(
@@ -722,6 +745,10 @@ class BrowserSessionHost(
             uri: String,
         ): GeckoResult<GeckoSession>? {
             val newId = openTab(incognito)
+            if (siteBlocklist.isBlocked(uri)) {
+                blockedNavigation = BlockedNavigation(newId, uri, hostFor(uri))
+                return GeckoResult.fromValue(engineFor(newId).session)
+            }
             update(newId) { it.copy(url = uri, title = hostFor(uri), loading = true) }
             val newSession = engineFor(newId).session
             newSession.loadUri(uri)
