@@ -159,6 +159,7 @@ import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowserTab
 import com.alya.browser.browser.ClearBrowsingDataOptions
 import com.alya.browser.browser.PasswordStore
+import com.alya.browser.browser.SiteBlocklist
 import com.alya.browser.browser.WebAppEntry
 import com.alya.browser.browser.WebAppInstallRequest
 import com.alya.browser.browser.PermissionManager
@@ -216,6 +217,7 @@ fun BrowserScreen(
     privacySettings: PrivacySettings,
     permissionManager: PermissionManager,
     passwordStore: PasswordStore,
+    siteBlocklist: SiteBlocklist,
     onClearBrowsingData: (ClearBrowsingDataOptions) -> Unit,
     webApps: List<WebAppEntry>,
     onInstallWebApp: (WebAppInstallRequest) -> String,
@@ -273,6 +275,7 @@ fun BrowserScreen(
     var showPrivacy by rememberSaveable { mutableStateOf(false) }
     var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showPasswords by rememberSaveable { mutableStateOf(false) }
+    var showBlockedSites by rememberSaveable { mutableStateOf(false) }
     var showWebApps by rememberSaveable { mutableStateOf(false) }
     var showWebNotifications by rememberSaveable { mutableStateOf(false) }
     var showTranslate by rememberSaveable { mutableStateOf(false) }
@@ -496,12 +499,16 @@ fun BrowserScreen(
         BackHandler(enabled = showPrivacy) { showPrivacy = false }
         BackHandler(enabled = showPermissions) { showPermissions = false }
         BackHandler(enabled = showPasswords) { showPasswords = false }
+        BackHandler(enabled = showBlockedSites) { showBlockedSites = false }
         BackHandler(enabled = showWebApps) { showWebApps = false }
         BackHandler(enabled = showWebNotifications) { showWebNotifications = false }
         BackHandler(enabled = showTranslate) { showTranslate = false }
         BackHandler(enabled = capturedBitmap != null) { capturedBitmap = null }
         BackHandler(enabled = showAssistant) { showAssistant = false }
         BackHandler(enabled = browser.permissionPrompt != null) { browser.dismissPermissionPrompt() }
+        BackHandler(enabled = browser.blockedNavigation != null) {
+            browser.dismissBlockedNavigation()
+        }
 
         val assistantPane: @Composable (Modifier) -> Unit = { modifier ->
             AssistantPane(
@@ -846,6 +853,10 @@ fun BrowserScreen(
                 showSettings = false
                 showPasswords = true
             },
+            onOpenBlockedSites = {
+                showSettings = false
+                showBlockedSites = true
+            },
             onOpenHistory = {
                 showSettings = false
                 showHistory = true
@@ -882,6 +893,12 @@ fun BrowserScreen(
             visible = showPasswords,
             passwordStore = passwordStore,
             onDismiss = { showPasswords = false },
+        )
+
+        BlockedSitesOverlay(
+            visible = showBlockedSites,
+            blocklist = siteBlocklist,
+            onDismiss = { showBlockedSites = false },
         )
 
         ExtensionsOverlay(
@@ -980,6 +997,11 @@ fun BrowserScreen(
             pageTitle = activeTab?.title.orEmpty(),
             onSave = onSaveCapture,
             onDismiss = { capturedBitmap = null },
+        )
+
+        BlockedNavigationOverlay(
+            blocked = browser.blockedNavigation,
+            onDismiss = { browser.dismissBlockedNavigation() },
         )
 
         PermissionPromptOverlay(
