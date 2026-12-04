@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Checkbox
@@ -76,6 +77,7 @@ fun PrivacyOverlay(
     onClearBrowsingData: (ClearBrowsingDataOptions) -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenPasswords: () -> Unit,
+    onOpenNotifications: () -> Unit,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -244,6 +246,12 @@ fun PrivacyOverlay(
                             title = "Site permissions",
                             subtitle = "Camera, microphone, location, notifications, clipboard",
                             onClick = onOpenPermissions,
+                        )
+                        NavigationRow(
+                            icon = Icons.Rounded.Notifications,
+                            title = "Website notifications",
+                            subtitle = "System permission, site defaults, and active notifications",
+                            onClick = onOpenNotifications,
                         )
                         NavigationRow(
                             icon = Icons.Rounded.Key,
