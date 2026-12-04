@@ -2,9 +2,14 @@ package com.alya.browser
 
 import android.Manifest
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +42,10 @@ import com.alya.browser.browser.PrivacySettings
 import com.alya.browser.browser.AlyaGeckoRuntime
 import com.alya.browser.browser.SearchEngine
 import com.alya.browser.browser.SearchEngineSettings
+import com.alya.browser.browser.WebAppStore
+import com.alya.browser.browser.WebCaptures
+import com.alya.browser.browser.WebNotificationCenter
+import com.alya.browser.browser.normalizeWebAppUrl
 import com.alya.browser.ui.AssistantEntry
 import com.alya.browser.ui.BrowserScreen
 import com.alya.browser.ui.TabLayout
@@ -46,9 +55,21 @@ import com.alya.browser.voice.SpeechSpeed
 import com.alya.browser.voice.VoiceController
 import kotlinx.coroutines.launch
 
+private data class PendingLaunch(
+    val token: Long,
+    val url: String?,
+    val notificationKey: String? = null,
+    val notificationAction: String? = null,
+)
+
 class MainActivity : ComponentActivity() {
+    private var pendingLaunch by mutableStateOf<PendingLaunch?>(null)
+    private var launchToken = 0L
+    private var isInPip by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
         setContent {
             val prefs = remember {
                 getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -76,6 +97,55 @@ class MainActivity : ComponentActivity() {
                         searchEngine = selected
                         prefs.edit().putString(KEY_SEARCH_ENGINE, selected.id).apply()
                     },
+                    isInPictureInPicture = isInPip,
+                    onEnterPictureInPicture = { enterBrowserPictureInPicture() },
+                    pendingLaunch = pendingLaunch,
+                    onPendingLaunchConsumed = { pendingLaunch = null },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPip = isInPictureInPictureMode
+    }
+
+    private fun enterBrowserPictureInPicture() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        }
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        val action = intent?.action ?: return
+        when (action) {
+            WebAppShortcuts.ACTION_OPEN_WEBAPP -> {
+                val url = intent.getStringExtra(WebAppShortcuts.EXTRA_WEBAPP_URL)
+                if (!url.isNullOrBlank()) {
+                    pendingLaunch = PendingLaunch(++launchToken, url)
+                }
+            }
+            WebNotificationCenter.ACTION_OPEN_NOTIFICATION -> {
+                pendingLaunch = PendingLaunch(
+                    token = ++launchToken,
+                    url = intent.getStringExtra(WebNotificationCenter.EXTRA_NOTIFICATION_URL),
+                    notificationKey = intent.getStringExtra(WebNotificationCenter.EXTRA_NOTIFICATION_KEY),
+                    notificationAction = intent.getStringExtra(
+                        WebNotificationCenter.EXTRA_NOTIFICATION_ACTION,
+                    ),
                 )
             }
         }
@@ -97,6 +167,10 @@ private fun AlyaBrowser(
     onPaletteChange: (AlyaPaletteId) -> Unit,
     searchEngine: SearchEngine,
     onSearchEngineChange: (SearchEngine) -> Unit,
+    isInPictureInPicture: Boolean,
+    onEnterPictureInPicture: () -> Unit,
+    pendingLaunch: PendingLaunch?,
+    onPendingLaunchConsumed: () -> Unit,
 ) {
     SideEffect { SearchEngineSettings.current = searchEngine }
     val prefs = remember(activity) {
@@ -109,6 +183,19 @@ private fun AlyaBrowser(
     val privacySettings = remember(prefs) { PrivacySettings(prefs) }
     val permissionManager = remember(prefs) { PermissionManager(prefs) }
     val passwordStore = remember(prefs) { PasswordStore(prefs) }
+    val webAppStore = remember(prefs) { WebAppStore(prefs) }
+    var notificationPermissionGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationPermissionGranted = granted
+    }
     var androidPermissionContinuation by remember {
         mutableStateOf<((Map<String, Boolean>) -> Unit)?>(null)
     }
@@ -131,6 +218,19 @@ private fun AlyaBrowser(
                 androidPermissionLauncher.launch(permissions)
             },
         )
+    }
+    LaunchedEffect(pendingLaunch?.token) {
+        val launch = pendingLaunch ?: return@LaunchedEffect
+        if (!launch.notificationKey.isNullOrBlank()) {
+            AlyaGeckoRuntime.handleWebNotificationClick(
+                launch.notificationKey,
+                launch.notificationAction,
+            )
+        }
+        normalizeWebAppUrl(launch.url)?.let { url ->
+            browser.navigate(browser.activeTabId, url)
+        }
+        onPendingLaunchConsumed()
     }
     LaunchedEffect(paletteId) {
         AlyaGeckoRuntime.setPreferredColorScheme(paletteId == AlyaPaletteId.LIGHT)
@@ -319,6 +419,41 @@ private fun AlyaBrowser(
                 browser.clearBrowsingData(options) { }
             }
         },
+        webApps = webAppStore.entries,
+        onInstallWebApp = { request ->
+            val entry = webAppStore.install(request)
+            when {
+                entry == null -> "Could not install this page."
+                WebAppShortcuts.pin(activity, entry) ->
+                    "Installed ${entry.name}. Shortcut requested."
+                else ->
+                    "Installed ${entry.name}. Shortcuts are not supported by this launcher."
+            }
+        },
+        onRemoveWebApp = { entry ->
+            webAppStore.remove(entry.id)
+            WebAppShortcuts.remove(activity, entry)
+        },
+        onClearWebApps = {
+            webAppStore.entries.toList().forEach { entry ->
+                WebAppShortcuts.remove(activity, entry)
+            }
+            webAppStore.clear()
+        },
+        onSaveCapture = { bitmap ->
+            WebCaptures.save(activity, bitmap, browser.activeTab?.title.orEmpty())
+        },
+        notificationPermissionGranted = notificationPermissionGranted,
+        onRequestNotificationPermission = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                notificationPermissionGranted = true
+            }
+        },
+        onClearActiveNotifications = { AlyaGeckoRuntime.clearWebNotifications() },
+        isInPictureInPicture = isInPictureInPicture,
+        onEnterPictureInPicture = onEnterPictureInPicture,
         homeLinks = homeLinks.entries,
         onAddHomeLink = homeLinks::add,
         onRemoveHomeLink = homeLinks::remove,
