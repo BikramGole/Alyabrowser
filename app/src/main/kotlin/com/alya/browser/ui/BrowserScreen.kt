@@ -1,5 +1,6 @@
 package com.alya.browser.ui
 
+import android.graphics.Bitmap
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.Bookmark
@@ -77,13 +79,17 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Stop
@@ -148,6 +154,8 @@ import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowserTab
 import com.alya.browser.browser.ClearBrowsingDataOptions
 import com.alya.browser.browser.PasswordStore
+import com.alya.browser.browser.WebAppEntry
+import com.alya.browser.browser.WebAppInstallRequest
 import com.alya.browser.browser.PermissionManager
 import com.alya.browser.browser.PrivacySettings
 import com.alya.browser.browser.BookmarkEntry
@@ -204,6 +212,16 @@ fun BrowserScreen(
     permissionManager: PermissionManager,
     passwordStore: PasswordStore,
     onClearBrowsingData: (ClearBrowsingDataOptions) -> Unit,
+    webApps: List<WebAppEntry>,
+    onInstallWebApp: (WebAppInstallRequest) -> String,
+    onRemoveWebApp: (WebAppEntry) -> Unit,
+    onClearWebApps: () -> Unit,
+    onSaveCapture: (Bitmap) -> String?,
+    notificationPermissionGranted: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onClearActiveNotifications: () -> Unit,
+    isInPictureInPicture: Boolean,
+    onEnterPictureInPicture: () -> Unit,
     homeLinks: List<HomeLink>,
     onAddHomeLink: (String, String) -> Boolean,
     onRemoveHomeLink: (String) -> Unit,
@@ -248,6 +266,10 @@ fun BrowserScreen(
     var showPrivacy by rememberSaveable { mutableStateOf(false) }
     var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showPasswords by rememberSaveable { mutableStateOf(false) }
+    var showWebApps by rememberSaveable { mutableStateOf(false) }
+    var showWebNotifications by rememberSaveable { mutableStateOf(false) }
+    var showTranslate by rememberSaveable { mutableStateOf(false) }
+    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showReader by rememberSaveable { mutableStateOf(false) }
     var readerContent by remember { mutableStateOf<String?>(null) }
     var readerLoading by remember { mutableStateOf(false) }
@@ -255,6 +277,13 @@ fun BrowserScreen(
     val compactWindow = LocalConfiguration.current.screenWidthDp < 600
     val isHome = activeTab?.url.isNullOrBlank()
     val isCurrentBookmarked = bookmarkEntries.any { it.url == activeTab?.url }
+    val splitTab = browser.splitTab
+    val canEnterSplit = !isHome && browser.tabs.any { it.id != activeId && it.url.isNotBlank() }
+    val capturePage = {
+        if (!isHome) {
+            browser.capturePage(activeId) { bitmap -> capturedBitmap = bitmap }
+        }
+    }
 
     LaunchedEffect(activeTab?.url, isEditingAddress) {
         if (!isEditingAddress) address = activeTab?.url.orEmpty()
@@ -289,6 +318,27 @@ fun BrowserScreen(
         showPasswords = false
         showReader = true
         loadReader()
+    }
+
+    if (isInPictureInPicture) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            if (isHome) {
+                Text(
+                    "Alya",
+                    color = AlyaTextPrime,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            } else {
+                WebContent(browser, activeId, Modifier.fillMaxSize())
+            }
+        }
+        return
     }
 
     BoxWithConstraints(
@@ -414,6 +464,10 @@ fun BrowserScreen(
         BackHandler(enabled = showPrivacy) { showPrivacy = false }
         BackHandler(enabled = showPermissions) { showPermissions = false }
         BackHandler(enabled = showPasswords) { showPasswords = false }
+        BackHandler(enabled = showWebApps) { showWebApps = false }
+        BackHandler(enabled = showWebNotifications) { showWebNotifications = false }
+        BackHandler(enabled = showTranslate) { showTranslate = false }
+        BackHandler(enabled = capturedBitmap != null) { capturedBitmap = null }
         BackHandler(enabled = showAssistant) { showAssistant = false }
         BackHandler(enabled = browser.permissionPrompt != null) { browser.dismissPermissionPrompt() }
 
@@ -524,6 +578,34 @@ fun BrowserScreen(
                     showExtensions = false
                     showPrivacy = true
                 },
+                showSplit = splitTab != null || canEnterSplit,
+                splitActive = splitTab != null,
+                onToggleSplitScreen = browser::toggleSplitScreen,
+                canPictureInPicture = !isHome,
+                onEnterPictureInPicture = onEnterPictureInPicture,
+                onOpenWebApps = {
+                    showAssistant = false
+                    showHistory = false
+                    showBookmarks = false
+                    showDownloads = false
+                    showSettings = false
+                    showExtensions = false
+                    showWebApps = true
+                },
+                onCapturePage = capturePage,
+                onOpenTranslate = {
+                    showAssistant = false
+                    showHistory = false
+                    showSettings = false
+                    showTranslate = true
+                },
+                onOpenWebNotifications = {
+                    showAssistant = false
+                    showHistory = false
+                    showBookmarks = false
+                    showSettings = false
+                    showWebNotifications = true
+                },
                 onOpenReader = { openReader() },
                 onNewIncognitoTab = { browser.openTab(incognito = true) },
                 onToggleLightTheme = {
@@ -578,7 +660,16 @@ fun BrowserScreen(
                             borderColor = AlyaBorder.copy(alpha = 0.45f),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            if (isHome) {
+                            if (splitTab != null) {
+                                SplitWebContent(
+                                    browser = browser,
+                                    activeId = activeId,
+                                    splitId = splitTab.id,
+                                    onSelect = browser::selectTab,
+                                    onClose = browser::closeTab,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else if (isHome) {
                                 AlyaHomeScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     searchEngine = searchEngine,
@@ -719,6 +810,10 @@ fun BrowserScreen(
                 showPrivacy = false
                 showPasswords = true
             },
+            onOpenNotifications = {
+                showPrivacy = false
+                showWebNotifications = true
+            },
         )
 
         PermissionsOverlay(
@@ -788,6 +883,49 @@ fun BrowserScreen(
             onDismiss = { showReader = false },
         )
 
+        WebAppsOverlay(
+            visible = showWebApps,
+            entries = webApps,
+            activeTab = activeTab,
+            onInstall = onInstallWebApp,
+            onOpen = { entry ->
+                showWebApps = false
+                browser.navigate(activeId, entry.startUrl)
+            },
+            onRemove = onRemoveWebApp,
+            onClear = onClearWebApps,
+            onDismiss = { showWebApps = false },
+        )
+
+        WebNotificationsOverlay(
+            visible = showWebNotifications,
+            permissionManager = permissionManager,
+            systemPermissionGranted = notificationPermissionGranted,
+            onRequestSystemPermission = onRequestNotificationPermission,
+            onClearActive = onClearActiveNotifications,
+            onDismiss = { showWebNotifications = false },
+        )
+
+        TranslateOverlay(
+            visible = showTranslate,
+            pageTitle = activeTab?.title.orEmpty(),
+            onTranslate = { language ->
+                showTranslate = false
+                showAssistant = true
+                onAssistantPrompt(
+                    "Translate the visible page content into $language. Keep links and important page structure intact, and summarize the key meaning if the full text is long.",
+                )
+            },
+            onDismiss = { showTranslate = false },
+        )
+
+        WebCaptureOverlay(
+            bitmap = capturedBitmap,
+            pageTitle = activeTab?.title.orEmpty(),
+            onSave = onSaveCapture,
+            onDismiss = { capturedBitmap = null },
+        )
+
         PermissionPromptOverlay(
             prompt = browser.permissionPrompt,
             onAllow = { remember -> browser.resolvePermissionPrompt(allow = true, remember = remember) },
@@ -827,6 +965,15 @@ private fun AddressToolbar(
     onOpenSettings: () -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenPrivacy: () -> Unit,
+    showSplit: Boolean,
+    splitActive: Boolean,
+    onToggleSplitScreen: () -> Unit,
+    canPictureInPicture: Boolean,
+    onEnterPictureInPicture: () -> Unit,
+    onOpenWebApps: () -> Unit,
+    onCapturePage: () -> Unit,
+    onOpenTranslate: () -> Unit,
+    onOpenWebNotifications: () -> Unit,
     onOpenReader: () -> Unit,
     onNewIncognitoTab: () -> Unit,
     onToggleLightTheme: () -> Unit,
@@ -952,6 +1099,52 @@ private fun AddressToolbar(
                         onNewIncognitoTab()
                     },
                 )
+                if (showSplit) {
+                    BrowserMenuItem(
+                        icon = Icons.Rounded.Splitscreen,
+                        label = if (splitActive) "Exit split screen" else "Split screen",
+                        onClick = {
+                            menuExpanded = false
+                            onToggleSplitScreen()
+                        },
+                    )
+                }
+                if (canPictureInPicture) {
+                    BrowserMenuItem(
+                        icon = Icons.Rounded.PictureInPictureAlt,
+                        label = "Picture-in-Picture",
+                        onClick = {
+                            menuExpanded = false
+                            onEnterPictureInPicture()
+                        },
+                    )
+                }
+                BrowserMenuItem(
+                    icon = Icons.Rounded.Apps,
+                    label = "Web apps",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenWebApps()
+                    },
+                )
+                if (!activeTab?.url.isNullOrBlank()) {
+                    BrowserMenuItem(
+                        icon = Icons.Rounded.PhotoCamera,
+                        label = "Capture page",
+                        onClick = {
+                            menuExpanded = false
+                            onCapturePage()
+                        },
+                    )
+                    BrowserMenuItem(
+                        icon = Icons.Rounded.Translate,
+                        label = "Translate page",
+                        onClick = {
+                            menuExpanded = false
+                            onOpenTranslate()
+                        },
+                    )
+                }
                 BrowserMenuItem(
                     icon = Icons.Rounded.History,
                     label = "History",
@@ -1000,6 +1193,14 @@ private fun AddressToolbar(
                     onClick = {
                         menuExpanded = false
                         onOpenPrivacy()
+                    },
+                )
+                BrowserMenuItem(
+                    icon = Icons.Rounded.Notifications,
+                    label = "Website notifications",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenWebNotifications()
                     },
                 )
                 if (!activeTab?.url.isNullOrBlank()) {
@@ -1335,9 +1536,114 @@ private fun WebContent(browser: BrowserSessionHost, activeId: Long, modifier: Mo
             AndroidView(
                 factory = { browser.browserViewFor(activeId) },
                 modifier = Modifier.fillMaxSize(),
-                onRelease = { browser.detachView(activeId) },
             )
         }
+    }
+}
+
+@Composable
+private fun SplitWebContent(
+    browser: BrowserSessionHost,
+    activeId: Long,
+    splitId: Long,
+    onSelect: (Long) -> Unit,
+    onClose: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val active = browser.tabs.firstOrNull { it.id == activeId }
+    val split = browser.tabs.firstOrNull { it.id == splitId }
+    if (active == null || split == null) {
+        WebContent(browser, activeId, modifier)
+        return
+    }
+    val vertical = LocalConfiguration.current.screenWidthDp < 700
+    if (vertical) {
+        Column(modifier) {
+            SplitPane(
+                browser = browser,
+                tab = active,
+                selected = true,
+                onSelect = { onSelect(active.id) },
+                onClose = { onClose(active.id) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(AlyaBorder))
+            SplitPane(
+                browser = browser,
+                tab = split,
+                selected = false,
+                onSelect = { onSelect(split.id) },
+                onClose = { onClose(split.id) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
+    } else {
+        Row(modifier) {
+            SplitPane(
+                browser = browser,
+                tab = active,
+                selected = true,
+                onSelect = { onSelect(active.id) },
+                onClose = { onClose(active.id) },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            Box(Modifier.fillMaxHeight().width(1.dp).background(AlyaBorder))
+            SplitPane(
+                browser = browser,
+                tab = split,
+                selected = false,
+                onSelect = { onSelect(split.id) },
+                onClose = { onClose(split.id) },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitPane(
+    browser: BrowserSessionHost,
+    tab: BrowserTab,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.background(Color.White)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .background(if (selected) AlyaElevated else AlyaPanel)
+                .clickable(onClick = onSelect)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(5.dp)
+                    .background(if (selected) AlyaAccent else AlyaMuted, CircleShape),
+            )
+            Text(
+                text = tab.title.ifBlank { tab.url }.ifBlank { "New tab" },
+                color = if (selected) AlyaTextPrime else AlyaMuted,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = "Close split pane",
+                modifier = Modifier
+                    .size(22.dp)
+                    .clickable(onClick = onClose)
+                    .padding(4.dp),
+                tint = AlyaMuted,
+            )
+        }
+        WebContent(browser, tab.id, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
