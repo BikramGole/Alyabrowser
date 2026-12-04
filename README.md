@@ -30,6 +30,7 @@ Alya is an AI-powered, voice-controlled Android browser designed first for table
 - Translate the current page into a chosen language through the AI action engine, with the page text sent only when the user starts the translation.
 - Website notifications gated by Android `POST_NOTIFICATIONS`, with Ask/Allow/Block per-site defaults, an active-notification management surface, and click routing back to the source page.
 - Encrypted password vault and GeckoView login autofill for HTTPS origins, backed by Android Keystore AES/GCM. Users can add, remove, or clear saved logins from the privacy panel.
+- Password-protected site blocklist. Add domains in Settings → Blocked sites; blocked hosts and their subdomains are always denied with an in-page "Site blocked" notice. The blocklist is unlocked with a PBKDF2-hashed password stored only in app-private preferences.
 
 ## Build and Test
 
