@@ -1,9 +1,13 @@
 package com.alya.browser.ui
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -135,6 +139,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -254,6 +259,8 @@ fun BrowserScreen(
     val focusRequester = remember { FocusRequester() }
     val rootFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    val context = LocalContext.current
     var address by rememberSaveable(activeId) { mutableStateOf(activeTab?.url.orEmpty()) }
     var isEditingAddress by remember(activeId) { mutableStateOf(false) }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
@@ -297,6 +304,7 @@ fun BrowserScreen(
         isEditingAddress = false
         keyboard?.hide()
         onSubmit(address)
+        browser.requestContentFocus(activeId)
     }
 
     fun loadReader() {
@@ -338,6 +346,30 @@ fun BrowserScreen(
                 WebContent(browser, activeId, Modifier.fillMaxSize())
             }
         }
+        return
+    }
+
+    LaunchedEffect(browser.contentFullScreen) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        if (browser.contentFullScreen) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    if (browser.contentFullScreen && !isHome) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            WebContent(browser, activeId, Modifier.fillMaxSize())
+        }
+        BackHandler { browser.exitContentFullScreen() }
         return
     }
 
