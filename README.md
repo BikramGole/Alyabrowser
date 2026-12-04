@@ -23,6 +23,12 @@ Alya is an AI-powered, voice-controlled Android browser designed first for table
 - Strict Enhanced Tracking Protection, first-party cookie isolation, and GeckoView's built-in disconnector lists block ads and cross-site trackers without a separate blocklist download. Extension installs require an explicit user action, optional permissions are denied, and release builds keep signature enforcement.
 - Privacy & security panel with configurable cookie policy, HTTPS-Only Mode (all windows by default), Do Not Track, Secure DNS (Cloudflare fallback), Global Privacy Control, Fission site isolation, and selective clearing of cookies, cache, history, and downloads.
 - Site permission manager with per-kind defaults and remembered exceptions for camera, microphone, location, notifications, and clipboard. Camera and microphone requests map to Android runtime permissions, and clipboard access is blocked unless explicitly allowed.
+- Split-screen browsing with two independent panes on tablets and larger windows. Choose Split screen from the menu when two or more tabs are open; each pane tracks its own tab, and closing or activating a pane keeps the active tab in sync.
+- Picture-in-Picture support (`android:supportsPictureInPicture`) so the active page keeps playing in a floating window when the user switches apps.
+- Install installable web apps from a page manifest, open them from a dedicated overlay, and pin them to the launcher as shortcuts. Up to 50 installed web apps are persisted, and launch intents are validated before navigation.
+- Capture the visible page area as a PNG and save it to `Pictures/Alya` (Android 10+) with an in-app preview and confirmation.
+- Translate the current page into a chosen language through the AI action engine, with the page text sent only when the user starts the translation.
+- Website notifications gated by Android `POST_NOTIFICATIONS`, with Ask/Allow/Block per-site defaults, an active-notification management surface, and click routing back to the source page.
 - Encrypted password vault and GeckoView login autofill for HTTPS origins, backed by Android Keystore AES/GCM. Users can add, remove, or clear saved logins from the privacy panel.
 
 ## Build and Test
