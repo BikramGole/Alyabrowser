@@ -122,6 +122,13 @@ class PermissionManager(private val prefs: SharedPreferences) {
         prefs.edit().remove(KEY_SITES).apply()
     }
 
+    fun clearSitePermissions(kind: PermissionKind) {
+        val updated = sitePermissions.filterNot { it.kind == kind }
+        if (updated.size == sitePermissions.size) return
+        sitePermissions = updated
+        persistSites()
+    }
+
     private fun persistSites() {
         if (sitePermissions.isEmpty()) {
             prefs.edit().remove(KEY_SITES).apply()
