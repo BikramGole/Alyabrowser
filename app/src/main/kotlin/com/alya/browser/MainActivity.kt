@@ -34,6 +34,7 @@ import com.alya.browser.browser.BrowserActionParser
 import com.alya.browser.browser.BrowserSessionHost
 import com.alya.browser.browser.BrowsingHistory
 import com.alya.browser.browser.Bookmarks
+import com.alya.browser.browser.DesktopMode
 import com.alya.browser.browser.Downloads
 import com.alya.browser.browser.HomeLinks
 import com.alya.browser.browser.PasswordStore
@@ -185,6 +186,7 @@ private fun AlyaBrowser(
     val permissionManager = remember(prefs) { PermissionManager(prefs) }
     val passwordStore = remember(prefs) { PasswordStore(prefs) }
     val siteBlocklist = remember(prefs) { SiteBlocklist(prefs) }
+    val desktopMode = remember(prefs) { DesktopMode(prefs) }
     val webAppStore = remember(prefs) { WebAppStore(prefs) }
     var notificationPermissionGranted by remember {
         mutableStateOf(
@@ -207,13 +209,14 @@ private fun AlyaBrowser(
         androidPermissionContinuation?.invoke(grants)
         androidPermissionContinuation = null
     }
-    val browser = remember(activity, history, downloads, privacySettings, permissionManager, passwordStore, siteBlocklist) {
+    val browser = remember(activity, history, downloads, privacySettings, permissionManager, passwordStore, siteBlocklist, desktopMode) {
         BrowserSessionHost(
             activity,
             privacySettings = privacySettings,
             permissionManager = permissionManager,
             passwordStore = passwordStore,
             siteBlocklist = siteBlocklist,
+            desktopMode = desktopMode,
             onPageVisited = { url, title -> history.record(url, title) },
             onDownload = downloads::enqueue,
             androidPermissionRequester = { permissions, onResult ->
@@ -245,6 +248,9 @@ private fun AlyaBrowser(
         privacySettings.secureDns,
     ) {
         browser.applyPrivacySettings(privacySettings)
+    }
+    LaunchedEffect(desktopMode.enabled) {
+        browser.applyDesktopMode()
     }
     var sidebarExpanded by remember {
         mutableStateOf(
@@ -416,6 +422,8 @@ private fun AlyaBrowser(
         permissionManager = permissionManager,
         passwordStore = passwordStore,
         siteBlocklist = siteBlocklist,
+        desktopMode = desktopMode.enabled,
+        onDesktopModeChange = desktopMode::update,
         onClearBrowsingData = { options ->
             if (options.history) history.clear()
             if (options.downloads) downloads.clearAll()
