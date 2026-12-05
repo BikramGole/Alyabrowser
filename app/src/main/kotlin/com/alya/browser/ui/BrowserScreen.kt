@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Extension
@@ -218,6 +219,8 @@ fun BrowserScreen(
     permissionManager: PermissionManager,
     passwordStore: PasswordStore,
     siteBlocklist: SiteBlocklist,
+    desktopMode: Boolean,
+    onDesktopModeChange: (Boolean) -> Unit,
     onClearBrowsingData: (ClearBrowsingDataOptions) -> Unit,
     webApps: List<WebAppEntry>,
     onInstallWebApp: (WebAppInstallRequest) -> String,
@@ -549,6 +552,7 @@ fun BrowserScreen(
                 isListening = isListening,
                 isAssistantOpen = showAssistant,
                 isLightTheme = paletteId == AlyaPaletteId.LIGHT,
+                desktopMode = desktopMode,
                 focusRequester = focusRequester,
                 onAddressChange = {
                     address = it
@@ -647,6 +651,7 @@ fun BrowserScreen(
                 },
                 onOpenReader = { openReader() },
                 onNewIncognitoTab = { browser.openTab(incognito = true) },
+                onToggleDesktopMode = { onDesktopModeChange(!desktopMode) },
                 onToggleLightTheme = {
                     onPaletteChange(
                         if (paletteId == AlyaPaletteId.LIGHT) {
@@ -833,6 +838,8 @@ fun BrowserScreen(
             onSearchEngineChange = onSearchEngineChange,
             tabLayout = tabLayout,
             onTabLayoutChange = onTabLayoutChange,
+            desktopMode = desktopMode,
+            onDesktopModeChange = onDesktopModeChange,
             onOpenPrivacy = {
                 showSettings = false
                 showPrivacy = true
@@ -1026,6 +1033,7 @@ private fun AddressToolbar(
     isListening: Boolean,
     isAssistantOpen: Boolean,
     isLightTheme: Boolean,
+    desktopMode: Boolean,
     focusRequester: FocusRequester,
     onAddressChange: (String) -> Unit,
     onEditingChange: (Boolean) -> Unit,
@@ -1054,6 +1062,7 @@ private fun AddressToolbar(
     onOpenWebNotifications: () -> Unit,
     onOpenReader: () -> Unit,
     onNewIncognitoTab: () -> Unit,
+    onToggleDesktopMode: () -> Unit,
     onToggleLightTheme: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1291,6 +1300,27 @@ private fun AddressToolbar(
                         },
                     )
                 }
+                BrowserMenuItem(
+                    icon = Icons.Rounded.DesktopWindows,
+                    label = "Desktop site",
+                    selected = desktopMode,
+                    onClick = {
+                        menuExpanded = false
+                        onToggleDesktopMode()
+                    },
+                    trailing = if (desktopMode) {
+                        {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = AlyaAccent,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
                 BrowserMenuItem(
                     icon = Icons.Rounded.Settings,
                     label = "Settings",
