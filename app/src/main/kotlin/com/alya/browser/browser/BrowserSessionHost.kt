@@ -104,6 +104,7 @@ class BrowserSessionHost(
     private val permissionManager: PermissionManager,
     private val passwordStore: PasswordStore,
     private val siteBlocklist: SiteBlocklist,
+    private val desktopMode: DesktopMode,
     private val androidPermissionRequester: ((
         Array<String>,
         (Map<String, Boolean>) -> Unit,
@@ -444,6 +445,20 @@ class BrowserSessionHost(
         )
     }
 
+    fun applyDesktopMode() {
+        val userAgentMode = DesktopMode.userAgentMode(desktopMode.enabled)
+        val viewportMode = DesktopMode.viewportMode(desktopMode.enabled)
+        engines.values.forEach { engine ->
+            val settings = engine.session.settings
+            settings.userAgentMode = userAgentMode
+            settings.viewportMode = viewportMode
+        }
+        val active = tabs.firstOrNull { it.id == activeTabId }
+        if (active != null && active.url.isNotBlank()) {
+            engines[activeTabId]?.session?.reload()
+        }
+    }
+
     fun clearBrowsingData(
         options: ClearBrowsingDataOptions,
         onResult: (Result<Unit>) -> Unit,
@@ -674,6 +689,8 @@ class BrowserSessionHost(
             .useTrackingProtection(true)
             .suspendMediaWhenInactive(true)
             .allowJavascript(true)
+            .userAgentMode(DesktopMode.userAgentMode(desktopMode.enabled))
+            .viewportMode(DesktopMode.viewportMode(desktopMode.enabled))
             .build()
         val session = GeckoSession(settings)
         session.open(runtime)
