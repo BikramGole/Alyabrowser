@@ -54,6 +54,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,9 +78,11 @@ import com.alya.browser.ui.theme.AlyaAccent
 import com.alya.browser.ui.theme.AlyaAccentSoft
 import com.alya.browser.ui.theme.AlyaBorder
 import com.alya.browser.ui.theme.AlyaElevated
+import com.alya.browser.ui.theme.AlyaInk
 import com.alya.browser.ui.theme.AlyaMuted
 import com.alya.browser.ui.theme.AlyaPaletteId
 import com.alya.browser.ui.theme.AlyaPanel
+import com.alya.browser.ui.theme.AlyaSurface2
 import com.alya.browser.ui.theme.AlyaTextPrime
 import com.alya.browser.ui.theme.palette
 
@@ -134,6 +138,8 @@ fun SettingsOverlay(
     onOpenPasswords: () -> Unit,
     onOpenBlockedSites: () -> Unit,
     onOpenHistory: () -> Unit,
+    desktopMode: Boolean,
+    onDesktopModeChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var page by remember { mutableStateOf(SettingsPage.HUB) }
@@ -208,7 +214,10 @@ fun SettingsOverlay(
                             onOpenAccessibility = { page = SettingsPage.ACCESSIBILITY },
                             onOpenAbout = { page = SettingsPage.ABOUT },
                         )
-                        SettingsPage.GENERAL -> GeneralSettings()
+                        SettingsPage.GENERAL -> GeneralSettings(
+                            desktopMode = desktopMode,
+                            onDesktopModeChange = onDesktopModeChange,
+                        )
                         SettingsPage.APPEARANCE -> AppearanceSettings(
                             paletteId = paletteId,
                             onPaletteChange = onPaletteChange,
@@ -462,10 +471,44 @@ private fun SettingsHubRow(
 }
 
 @Composable
-private fun GeneralSettings() {
+private fun GeneralSettings(
+    desktopMode: Boolean,
+    onDesktopModeChange: (Boolean) -> Unit,
+) {
     SectionLabel("HOME & STARTUP")
     InfoRow(Icons.Rounded.Tab, "Homepage", "Alya Home")
     InfoRow(Icons.Rounded.Tab, "Startup", "New tab on launch")
+    HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
+    SectionLabel("PAGE DISPLAY")
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Desktop mode",
+                color = AlyaTextPrime,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                "Load desktop versions of websites by default.",
+                color = AlyaMuted,
+                fontSize = 10.5.sp,
+            )
+        }
+        Switch(
+            checked = desktopMode,
+            onCheckedChange = onDesktopModeChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = AlyaInk,
+                checkedTrackColor = AlyaAccent,
+                uncheckedThumbColor = AlyaMuted,
+                uncheckedTrackColor = AlyaSurface2,
+            ),
+        )
+    }
     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
     SectionLabel("DEFAULT BROWSER")
     Text(
