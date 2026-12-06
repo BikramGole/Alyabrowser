@@ -28,7 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
@@ -122,7 +122,6 @@ fun VerticalTabRail(
             )
         } else {
             CollapsedRailHeader(
-                tabCount = tabs.size,
                 onToggleExpanded = onToggleExpanded,
             )
         }
@@ -206,33 +205,26 @@ private fun ExpandedRailHeader(
 
 @Composable
 private fun CollapsedRailHeader(
-    tabCount: Int,
     onToggleExpanded: () -> Unit,
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .height(52.dp),
+        contentAlignment = Alignment.Center,
     ) {
         IconAction(
             description = "Expand sidebar",
-            size = 40.dp,
+            size = 36.dp,
             onClick = onToggleExpanded,
         ) {
             Icon(
-                Icons.AutoMirrored.Rounded.ViewSidebar,
+                Icons.AutoMirrored.Outlined.ViewSidebar,
                 contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = AlyaAccent,
+                modifier = Modifier.size(18.dp),
+                tint = AlyaTextPrime,
             )
         }
-        Text(
-            tabCount.toString(),
-            color = AlyaMuted,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
