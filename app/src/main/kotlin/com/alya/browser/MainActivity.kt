@@ -40,6 +40,8 @@ import com.alya.browser.browser.HomeLinks
 import com.alya.browser.browser.PasswordStore
 import com.alya.browser.browser.PermissionManager
 import com.alya.browser.browser.PrivacySettings
+import com.alya.browser.browser.ReadingList
+import com.alya.browser.browser.SidebarSettings
 import com.alya.browser.browser.SiteBlocklist
 import com.alya.browser.browser.AlyaGeckoRuntime
 import com.alya.browser.browser.SearchEngine
@@ -180,6 +182,8 @@ private fun AlyaBrowser(
     }
     val history = remember(prefs) { BrowsingHistory(prefs) }
     val bookmarks = remember(prefs) { Bookmarks(prefs) }
+    val readingList = remember(prefs) { ReadingList(prefs) }
+    val sidebarSettings = remember(prefs) { SidebarSettings(prefs) }
     val homeLinks = remember(prefs) { HomeLinks(prefs) }
     val downloads = remember(activity) { Downloads(activity) }
     val privacySettings = remember(prefs) { PrivacySettings(prefs) }
@@ -416,6 +420,9 @@ private fun AlyaBrowser(
         onToggleBookmark = { url, title -> bookmarks.toggle(url, title) },
         onRemoveBookmark = bookmarks::remove,
         onClearBookmarks = bookmarks::clear,
+        readingEntries = readingList.entries,
+        onToggleReading = { url, title -> readingList.toggle(url, title) },
+        onRemoveReading = readingList::remove,
         downloadEntries = downloads.entries,
         onClearDownloads = downloads::clearFinished,
         privacySettings = privacySettings,
@@ -536,5 +543,6 @@ private fun AlyaBrowser(
             tabLayout = selected
             prefs.edit().putString(KEY_TAB_LAYOUT, selected.name).apply()
         },
+        sidebarSettings = sidebarSettings,
     )
 }
