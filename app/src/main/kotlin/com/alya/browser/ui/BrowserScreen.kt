@@ -63,7 +63,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -506,9 +505,10 @@ fun BrowserScreen(
             sidebarSettings.width.dp.coerceIn(240.dp, maxOf(240.dp, maxWidth - 12.dp))
         val tabsOpen = tabLayout == TabLayout.SIDEBAR &&
             if (compactTabs) compactSidebarOpen else sidebarExpanded
+        val toolsSidebarVisible = sidebarSettings.open && (compactTabs || tabsOpen)
 
         BackHandler(enabled = compactSidebarOpen) { compactSidebarOpen = false }
-        BackHandler(enabled = sidebarSettings.open) { sidebarSettings.updateOpen(false) }
+        BackHandler(enabled = toolsSidebarVisible) { sidebarSettings.updateOpen(false) }
         BackHandler(enabled = showSettings) { showSettings = false }
         BackHandler(enabled = showHistory) { showHistory = false }
         BackHandler(enabled = showBookmarks) { showBookmarks = false }
@@ -775,7 +775,7 @@ fun BrowserScreen(
 
                     if (!compactTabs) {
                         AnimatedVisibility(
-                            visible = sidebarSettings.open,
+                            visible = toolsSidebarVisible,
                             enter = expandHorizontally(
                                 animationSpec = tween(200, easing = FastOutSlowInEasing),
                                 expandFrom = Alignment.Start,
@@ -924,7 +924,7 @@ fun BrowserScreen(
 
                 if (compactTabs) {
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = sidebarSettings.open,
+                        visible = toolsSidebarVisible,
                         enter = slideInHorizontally(
                             animationSpec = tween(220, easing = FastOutSlowInEasing),
                             initialOffsetX = { -it },
@@ -1221,12 +1221,7 @@ private fun AddressToolbar(
             tint = if (tabsOpen) AlyaTextPrime else AlyaMuted,
             onClick = onToggleTabs,
         ) {
-            Icon(
-                Icons.AutoMirrored.Outlined.ViewSidebar,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (tabsOpen) AlyaTextPrime else AlyaMuted,
-            )
+            SidebarToggleIcon(tint = if (tabsOpen) AlyaTextPrime else AlyaMuted)
         }
 
         IconAction(
