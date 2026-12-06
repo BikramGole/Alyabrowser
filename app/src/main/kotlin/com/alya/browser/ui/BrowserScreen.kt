@@ -22,10 +22,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -151,6 +153,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -169,8 +172,10 @@ import com.alya.browser.browser.BookmarkEntry
 import com.alya.browser.browser.DownloadEntry
 import com.alya.browser.browser.HistoryEntry
 import com.alya.browser.browser.HomeLink
+import com.alya.browser.browser.ReadingItem
 import com.alya.browser.browser.ScrollSpeed
 import com.alya.browser.browser.SearchEngine
+import com.alya.browser.browser.SidebarSettings
 import com.alya.browser.ui.theme.AlyaAccent
 import com.alya.browser.ui.theme.AlyaAccentSoft
 import com.alya.browser.ui.theme.AlyaBorder
@@ -213,6 +218,9 @@ fun BrowserScreen(
     onToggleBookmark: (String, String) -> Unit,
     onRemoveBookmark: (String) -> Unit,
     onClearBookmarks: () -> Unit,
+    readingEntries: List<ReadingItem>,
+    onToggleReading: (String, String) -> Unit,
+    onRemoveReading: (String) -> Unit,
     downloadEntries: List<DownloadEntry>,
     onClearDownloads: () -> Unit,
     privacySettings: PrivacySettings,
@@ -258,6 +266,7 @@ fun BrowserScreen(
     onSidebarExpandedChange: (Boolean) -> Unit,
     tabLayout: TabLayout,
     onTabLayoutChange: (TabLayout) -> Unit,
+    sidebarSettings: SidebarSettings,
 ) {
     val activeTab = browser.activeTab
     val activeId = browser.activeTabId
@@ -490,8 +499,13 @@ fun BrowserScreen(
         val sideAssistant = maxWidth >= 840.dp
         val showForward = maxWidth >= 520.dp
         val compactTabs = maxWidth < 600.dp
+        val sidebarMaxWidth = maxOf(240.dp, minOf(520.dp, maxWidth - 48.dp))
+        val sidebarWidth = sidebarSettings.width.dp.coerceIn(240.dp, sidebarMaxWidth)
+        val compactSidebarWidth =
+            sidebarSettings.width.dp.coerceIn(240.dp, maxOf(240.dp, maxWidth - 12.dp))
 
         BackHandler(enabled = compactSidebarOpen) { compactSidebarOpen = false }
+        BackHandler(enabled = sidebarSettings.open) { sidebarSettings.updateOpen(false) }
         BackHandler(enabled = showSettings) { showSettings = false }
         BackHandler(enabled = showHistory) { showHistory = false }
         BackHandler(enabled = showBookmarks) { showBookmarks = false }
@@ -542,6 +556,36 @@ fun BrowserScreen(
             )
         }
 
+        val sidebarPane: @Composable (Dp, Modifier) -> Unit = { paneWidth, paneModifier ->
+            FirefoxSidebar(
+                width = paneWidth,
+                section = sidebarSettings.section,
+                bookmarks = bookmarkEntries,
+                history = historyEntries,
+                readingList = readingEntries,
+                currentPageUrl = activeTab?.url.orEmpty(),
+                onSectionChange = sidebarSettings::updateSection,
+                onOpenUrl = { url -> browser.navigate(activeId, url) },
+                onRemoveBookmark = onRemoveBookmark,
+                onClearBookmarks = onClearBookmarks,
+                onClearHistory = onClearHistory,
+                onToggleReading = {
+                    val tab = activeTab
+                    if (!tab?.url.isNullOrBlank()) onToggleReading(tab.url, tab.title)
+                },
+                onRemoveReading = onRemoveReading,
+                onOpenExtensions = {
+                    showAssistant = false
+                    showHistory = false
+                    showSettings = false
+                    showExtensions = true
+                },
+                onWidthChange = { sidebarSettings.updateWidth(it.value) },
+                onClose = { sidebarSettings.updateOpen(false) },
+                modifier = paneModifier,
+            )
+        }
+
         Column(Modifier.fillMaxSize()) {
             AddressToolbar(
                 activeTab = activeTab,
@@ -549,6 +593,15 @@ fun BrowserScreen(
                 searchEngine = searchEngine,
                 isEditing = isEditingAddress,
                 showForward = showForward,
+                sidebarOpen = sidebarSettings.open,
+                onToggleSidebar = {
+                    val opening = !sidebarSettings.open
+                    sidebarSettings.updateOpen(opening)
+                    if (opening && compactTabs) {
+                        compactSidebarOpen = false
+                        showAssistant = false
+                    }
+                },
                 isListening = isListening,
                 isAssistantOpen = showAssistant,
                 isLightTheme = paletteId == AlyaPaletteId.LIGHT,
@@ -696,6 +749,22 @@ fun BrowserScreen(
                         )
                     }
 
+                    if (!compactTabs) {
+                        AnimatedVisibility(
+                            visible = sidebarSettings.open,
+                            enter = expandHorizontally(
+                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                expandFrom = Alignment.Start,
+                            ),
+                            exit = shrinkHorizontally(
+                                animationSpec = tween(160, easing = FastOutLinearInEasing),
+                                shrinkTowards = Alignment.Start,
+                            ),
+                        ) {
+                            sidebarPane(sidebarWidth, Modifier)
+                        }
+                    }
+
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         FramedContent(
                             gutter = if (compactTabs) 4.dp else 8.dp,
@@ -826,6 +895,41 @@ fun BrowserScreen(
                             .align(Alignment.CenterStart)
                             .fillMaxHeight(),
                     )
+                }
+
+                if (compactTabs) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = sidebarSettings.open,
+                        enter = slideInHorizontally(
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            initialOffsetX = { -it },
+                        ) + fadeIn(tween(180)),
+                        exit = slideOutHorizontally(
+                            animationSpec = tween(180, easing = FastOutLinearInEasing),
+                            targetOffsetX = { -it },
+                        ) + fadeOut(tween(140)),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(3f),
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            val sidebarScrim = remember { MutableInteractionSource() }
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.5f))
+                                    .clickable(
+                                        interactionSource = sidebarScrim,
+                                        indication = null,
+                                        onClick = { sidebarSettings.updateOpen(false) },
+                                    ),
+                            )
+                            sidebarPane(
+                                compactSidebarWidth,
+                                Modifier.align(Alignment.CenterStart),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1030,6 +1134,8 @@ private fun AddressToolbar(
     searchEngine: SearchEngine,
     isEditing: Boolean,
     showForward: Boolean,
+    sidebarOpen: Boolean,
+    onToggleSidebar: () -> Unit,
     isListening: Boolean,
     isAssistantOpen: Boolean,
     isLightTheme: Boolean,
@@ -1084,6 +1190,15 @@ private fun AddressToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        IconAction(
+            description = if (sidebarOpen) "Close sidebar" else "Open sidebar",
+            size = 40.dp,
+            tint = if (sidebarOpen) AlyaTextPrime else AlyaMuted,
+            onClick = onToggleSidebar,
+        ) {
+            SidebarToggleIcon(tint = if (sidebarOpen) AlyaTextPrime else AlyaMuted)
+        }
+
         IconAction(
             description = "Back",
             size = 40.dp,
