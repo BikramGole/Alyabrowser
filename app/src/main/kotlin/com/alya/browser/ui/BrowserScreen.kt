@@ -63,6 +63,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -503,6 +504,8 @@ fun BrowserScreen(
         val sidebarWidth = sidebarSettings.width.dp.coerceIn(240.dp, sidebarMaxWidth)
         val compactSidebarWidth =
             sidebarSettings.width.dp.coerceIn(240.dp, maxOf(240.dp, maxWidth - 12.dp))
+        val tabsOpen = tabLayout == TabLayout.SIDEBAR &&
+            if (compactTabs) compactSidebarOpen else sidebarExpanded
 
         BackHandler(enabled = compactSidebarOpen) { compactSidebarOpen = false }
         BackHandler(enabled = sidebarSettings.open) { sidebarSettings.updateOpen(false) }
@@ -586,6 +589,38 @@ fun BrowserScreen(
             )
         }
 
+        val toggleVerticalTabs = {
+            when {
+                tabLayout == TabLayout.TOP -> {
+                    onTabLayoutChange(TabLayout.SIDEBAR)
+                    if (compactTabs) {
+                        compactSidebarOpen = true
+                        showAssistant = false
+                        sidebarSettings.updateOpen(false)
+                    } else {
+                        onSidebarExpandedChange(true)
+                    }
+                }
+                compactTabs -> {
+                    compactSidebarOpen = !compactSidebarOpen
+                    if (compactSidebarOpen) {
+                        showAssistant = false
+                        sidebarSettings.updateOpen(false)
+                    }
+                }
+                else -> onSidebarExpandedChange(!sidebarExpanded)
+            }
+        }
+
+        val toggleToolsSidebar = {
+            val opening = !sidebarSettings.open
+            sidebarSettings.updateOpen(opening)
+            if (opening) {
+                compactSidebarOpen = false
+                showAssistant = false
+            }
+        }
+
         Column(Modifier.fillMaxSize()) {
             AddressToolbar(
                 activeTab = activeTab,
@@ -593,15 +628,8 @@ fun BrowserScreen(
                 searchEngine = searchEngine,
                 isEditing = isEditingAddress,
                 showForward = showForward,
-                sidebarOpen = sidebarSettings.open,
-                onToggleSidebar = {
-                    val opening = !sidebarSettings.open
-                    sidebarSettings.updateOpen(opening)
-                    if (opening && compactTabs) {
-                        compactSidebarOpen = false
-                        showAssistant = false
-                    }
-                },
+                tabsOpen = tabsOpen,
+                onToggleTabs = { toggleVerticalTabs() },
                 isListening = isListening,
                 isAssistantOpen = showAssistant,
                 isLightTheme = paletteId == AlyaPaletteId.LIGHT,
@@ -739,13 +767,9 @@ fun BrowserScreen(
                             onClose = browser::closeTab,
                             onNewTab = { browser.openTab() },
                             onToggleExpanded = {
-                                if (compactTabs) {
-                                    compactSidebarOpen = true
-                                    showAssistant = false
-                                } else {
-                                    onSidebarExpandedChange(!sidebarExpanded)
-                                }
+                                if (!compactTabs) onSidebarExpandedChange(!sidebarExpanded)
                             },
+                            onOpenSidebar = { toggleToolsSidebar() },
                         )
                     }
 
@@ -891,6 +915,7 @@ fun BrowserScreen(
                             compactSidebarOpen = false
                         },
                         onToggleExpanded = { compactSidebarOpen = false },
+                        onOpenSidebar = { toggleToolsSidebar() },
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .fillMaxHeight(),
@@ -1134,8 +1159,8 @@ private fun AddressToolbar(
     searchEngine: SearchEngine,
     isEditing: Boolean,
     showForward: Boolean,
-    sidebarOpen: Boolean,
-    onToggleSidebar: () -> Unit,
+    tabsOpen: Boolean,
+    onToggleTabs: () -> Unit,
     isListening: Boolean,
     isAssistantOpen: Boolean,
     isLightTheme: Boolean,
@@ -1191,12 +1216,17 @@ private fun AddressToolbar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         IconAction(
-            description = if (sidebarOpen) "Close sidebar" else "Open sidebar",
+            description = if (tabsOpen) "Collapse vertical tabs" else "Expand vertical tabs",
             size = 40.dp,
-            tint = if (sidebarOpen) AlyaTextPrime else AlyaMuted,
-            onClick = onToggleSidebar,
+            tint = if (tabsOpen) AlyaTextPrime else AlyaMuted,
+            onClick = onToggleTabs,
         ) {
-            SidebarToggleIcon(tint = if (sidebarOpen) AlyaTextPrime else AlyaMuted)
+            Icon(
+                Icons.AutoMirrored.Outlined.ViewSidebar,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = if (tabsOpen) AlyaTextPrime else AlyaMuted,
+            )
         }
 
         IconAction(
