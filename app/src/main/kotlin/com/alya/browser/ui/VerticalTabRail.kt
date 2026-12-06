@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
@@ -121,10 +122,6 @@ fun VerticalTabRail(
                 onToggleExpanded = onToggleExpanded,
                 onOpenSidebar = onOpenSidebar,
             )
-        } else {
-            CollapsedRailHeader(
-                onOpenSidebar = onOpenSidebar,
-            )
         }
 
         LazyColumn(
@@ -194,7 +191,12 @@ private fun ExpandedRailHeader(
             size = 32.dp,
             onClick = onOpenSidebar,
         ) {
-            SidebarToggleIcon(tint = AlyaMuted)
+            Icon(
+                Icons.AutoMirrored.Outlined.ViewSidebar,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = AlyaMuted,
+            )
         }
         IconAction(
             description = "Collapse sidebar",
@@ -210,26 +212,6 @@ private fun ExpandedRailHeader(
         }
     }
     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.55f))
-}
-
-@Composable
-private fun CollapsedRailHeader(
-    onOpenSidebar: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        IconAction(
-            description = "Open browser sidebar",
-            size = 36.dp,
-            onClick = onOpenSidebar,
-        ) {
-            SidebarToggleIcon(tint = AlyaTextPrime)
-        }
-    }
 }
 
 @Composable
