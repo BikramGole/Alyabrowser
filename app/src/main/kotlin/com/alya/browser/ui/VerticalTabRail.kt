@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
@@ -85,6 +84,7 @@ fun VerticalTabRail(
     onClose: (Long) -> Unit,
     onNewTab: () -> Unit,
     onToggleExpanded: () -> Unit,
+    onOpenSidebar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val targetWidth = when {
@@ -119,10 +119,11 @@ fun VerticalTabRail(
             ExpandedRailHeader(
                 tabCount = tabs.size,
                 onToggleExpanded = onToggleExpanded,
+                onOpenSidebar = onOpenSidebar,
             )
         } else {
             CollapsedRailHeader(
-                onToggleExpanded = onToggleExpanded,
+                onOpenSidebar = onOpenSidebar,
             )
         }
 
@@ -164,6 +165,7 @@ fun VerticalTabRail(
 private fun ExpandedRailHeader(
     tabCount: Int,
     onToggleExpanded: () -> Unit,
+    onOpenSidebar: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -188,6 +190,13 @@ private fun ExpandedRailHeader(
             )
         }
         IconAction(
+            description = "Open browser sidebar",
+            size = 32.dp,
+            onClick = onOpenSidebar,
+        ) {
+            SidebarToggleIcon(tint = AlyaMuted)
+        }
+        IconAction(
             description = "Collapse sidebar",
             size = 32.dp,
             onClick = onToggleExpanded,
@@ -205,7 +214,7 @@ private fun ExpandedRailHeader(
 
 @Composable
 private fun CollapsedRailHeader(
-    onToggleExpanded: () -> Unit,
+    onOpenSidebar: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -214,16 +223,11 @@ private fun CollapsedRailHeader(
         contentAlignment = Alignment.Center,
     ) {
         IconAction(
-            description = "Expand sidebar",
+            description = "Open browser sidebar",
             size = 36.dp,
-            onClick = onToggleExpanded,
+            onClick = onOpenSidebar,
         ) {
-            Icon(
-                Icons.AutoMirrored.Outlined.ViewSidebar,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = AlyaTextPrime,
-            )
+            SidebarToggleIcon(tint = AlyaTextPrime)
         }
     }
 }
