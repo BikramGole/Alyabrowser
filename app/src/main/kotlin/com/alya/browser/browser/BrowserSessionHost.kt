@@ -116,6 +116,7 @@ class BrowserSessionHost(
     private val context = context.applicationContext
     private val runtime: GeckoRuntime = AlyaGeckoRuntime.get(this.context)
     private val engines = mutableMapOf<Long, TabEngine>()
+    private val faviconLoader = FaviconLoader()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val recentTabIds = mutableListOf<Long>()
     private var nextId = 1L
@@ -463,6 +464,7 @@ class BrowserSessionHost(
         options: ClearBrowsingDataOptions,
         onResult: (Result<Unit>) -> Unit,
     ) {
+        if (options.cache) faviconLoader.clear()
         var flags = 0L
         if (options.cookies) {
             flags = flags or StorageController.ClearFlags.COOKIES or StorageController.ClearFlags.DOM_STORAGES
@@ -674,6 +676,7 @@ class BrowserSessionHost(
 
     fun destroy() {
         stopAutoScroll()
+        faviconLoader.close()
         engines.values.toList().forEach { engine ->
             detach(engine.view)
             engine.session.close()
@@ -807,8 +810,9 @@ class BrowserSessionHost(
                     lastError = if (success) null else it.lastError ?: "Unable to load page",
                 )
             }
-            if (success && tab != null && !tab.incognito && tab.url.isNotBlank()) {
-                onPageVisited?.invoke(tab.url, tab.title)
+            if (success && tab != null && tab.url.isNotBlank()) {
+                if (!tab.incognito) onPageVisited?.invoke(tab.url, tab.title)
+                loadFavicon(id, tab.url)
             }
         }
 
@@ -972,6 +976,15 @@ class BrowserSessionHost(
         recentTabIds.remove(id)
         recentTabIds.add(0, id)
         while (recentTabIds.size > tabs.size) recentTabIds.removeAt(recentTabIds.lastIndex)
+    }
+
+    private fun loadFavicon(id: Long, pageUrl: String) {
+        faviconLoader.load(pageUrl) { bitmap ->
+            if (bitmap == null) return@load
+            val current = tabs.firstOrNull { it.id == id } ?: return@load
+            if (!FaviconPolicy.sameOrigin(current.url, pageUrl)) return@load
+            update(id) { it.copy(favicon = bitmap) }
+        }
     }
 
     private fun update(id: Long, transform: (BrowserTab) -> BrowserTab) {
