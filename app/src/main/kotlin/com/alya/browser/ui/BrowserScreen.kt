@@ -242,6 +242,8 @@ fun BrowserScreen(
     onEnterPictureInPicture: () -> Unit,
     homeLinks: List<HomeLink>,
     onAddHomeLink: (String, String) -> Boolean,
+    onUpdateHomeLink: (String, String, String) -> Boolean,
+    onMoveHomeLink: (String, Int) -> Unit,
     onRemoveHomeLink: (String) -> Unit,
     onResetHomeLinks: () -> Unit,
     voiceStatus: String,
@@ -763,13 +765,22 @@ fun BrowserScreen(
                             expanded = if (compactTabs) false else sidebarExpanded,
                             compact = compactTabs,
                             overlay = false,
+                            groups = browser.tabGroups,
+                            collapsedGroups = browser.collapsedGroups,
                             onSelect = browser::selectTab,
                             onClose = browser::closeTab,
                             onNewTab = { browser.openTab() },
+                            onNewTabInGroup = { browser.openTab(groupId = it) },
                             onToggleExpanded = {
                                 if (!compactTabs) onSidebarExpandedChange(!sidebarExpanded)
                             },
                             onOpenSidebar = { toggleToolsSidebar() },
+                            onMoveTab = browser::moveTab,
+                            onCreateGroup = browser::createGroup,
+                            onRenameGroup = browser::renameGroup,
+                            onUngroup = browser::ungroup,
+                            onSetTabGroup = browser::setTabGroup,
+                            onToggleGroup = browser::toggleGroupCollapsed,
                         )
                     }
 
@@ -905,6 +916,8 @@ fun BrowserScreen(
                         expanded = true,
                         compact = true,
                         overlay = true,
+                        groups = browser.tabGroups,
+                        collapsedGroups = browser.collapsedGroups,
                         onSelect = {
                             browser.selectTab(it)
                             compactSidebarOpen = false
@@ -914,8 +927,18 @@ fun BrowserScreen(
                             browser.openTab()
                             compactSidebarOpen = false
                         },
+                        onNewTabInGroup = {
+                            browser.openTab(groupId = it)
+                            compactSidebarOpen = false
+                        },
                         onToggleExpanded = { compactSidebarOpen = false },
                         onOpenSidebar = { toggleToolsSidebar() },
+                        onMoveTab = browser::moveTab,
+                        onCreateGroup = browser::createGroup,
+                        onRenameGroup = browser::renameGroup,
+                        onUngroup = browser::ungroup,
+                        onSetTabGroup = browser::setTabGroup,
+                        onToggleGroup = browser::toggleGroupCollapsed,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .fillMaxHeight(),
@@ -1077,6 +1100,8 @@ fun BrowserScreen(
             visible = showHomeCustomize,
             links = homeLinks,
             onAdd = onAddHomeLink,
+            onUpdate = onUpdateHomeLink,
+            onMove = onMoveHomeLink,
             onRemove = onRemoveHomeLink,
             onReset = onResetHomeLinks,
             onDismiss = { showHomeCustomize = false },
@@ -1211,13 +1236,13 @@ private fun AddressToolbar(
                     strokeWidth = 1f,
                 )
             }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         IconAction(
             description = if (tabsOpen) "Collapse vertical tabs" else "Expand vertical tabs",
-            size = 40.dp,
+            size = 36.dp,
             tint = if (tabsOpen) AlyaTextPrime else AlyaMuted,
             onClick = onToggleTabs,
         ) {
@@ -1226,23 +1251,23 @@ private fun AddressToolbar(
 
         IconAction(
             description = "Back",
-            size = 40.dp,
+            size = 36.dp,
             enabled = activeTab?.canGoBack == true,
             tint = if (activeTab?.canGoBack == true) AlyaTextPrime else AlyaMuted.copy(alpha = 0.35f),
             onClick = onBack,
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(20.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(19.dp))
         }
 
         if (showForward) {
             IconAction(
                 description = "Forward",
-                size = 40.dp,
+                size = 36.dp,
                 enabled = activeTab?.canGoForward == true,
                 tint = if (activeTab?.canGoForward == true) AlyaTextPrime else AlyaMuted.copy(alpha = 0.35f),
                 onClick = onForward,
             ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(20.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(19.dp))
             }
         }
 
@@ -1270,14 +1295,14 @@ private fun AddressToolbar(
 
         IconAction(
             description = if (activeTab?.loading == true) "Stop loading" else "Reload",
-            size = 40.dp,
+            size = 36.dp,
             onClick = onReloadOrStop,
         ) {
             Crossfade(targetState = activeTab?.loading == true, label = "reloadStop") { loading ->
                 Icon(
                     if (loading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                     null,
-                    Modifier.size(19.dp),
+                    Modifier.size(18.dp),
                     tint = AlyaTextPrime,
                 )
             }
@@ -1287,16 +1312,16 @@ private fun AddressToolbar(
             onClick = onSubmit,
             color = AlyaAccent,
             contentColor = AlyaInk,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(11.dp),
             modifier = Modifier
-                .size(42.dp)
+                .size(38.dp)
                 .semantics { contentDescription = "Go to address" },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowForward,
                     null,
-                    Modifier.size(20.dp),
+                    Modifier.size(18.dp),
                     tint = AlyaInk,
                 )
             }
@@ -1305,10 +1330,10 @@ private fun AddressToolbar(
         Box {
             IconAction(
                 description = "Browser menu",
-                size = 40.dp,
+                size = 36.dp,
                 onClick = { menuExpanded = true },
             ) {
-                Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp), tint = AlyaTextPrime)
+                Icon(Icons.Rounded.MoreVert, null, Modifier.size(19.dp), tint = AlyaTextPrime)
             }
 
             DropdownMenu(
@@ -1575,10 +1600,10 @@ private fun AddressField(
 
     Box(
         modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(11.dp))
             .background(AlyaElevated)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(11.dp))
             .drawBehind {
                 if (progressFraction > 0f) {
                     drawLine(
@@ -1592,37 +1617,37 @@ private fun AddressField(
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp),
+            modifier = Modifier.fillMaxSize().padding(start = 3.dp, end = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Box {
                 IconAction(
                     description = "Page information",
-                    size = 32.dp,
+                    size = 30.dp,
                     onClick = { showPageInfo = true },
                 ) {
                     when {
                         isLoading -> CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                             strokeWidth = 2.dp,
                             color = AlyaAccent,
                         )
-                        hasError -> Icon(Icons.Rounded.WarningAmber, null, Modifier.size(16.dp), tint = AlyaDanger)
+                        hasError -> Icon(Icons.Rounded.WarningAmber, null, Modifier.size(15.dp), tint = AlyaDanger)
                         isIncognito -> Icon(
                             Icons.Rounded.VisibilityOff,
                             null,
-                            Modifier.size(15.dp),
+                            Modifier.size(14.dp),
                             tint = AlyaAccent,
                         )
                         url.isBlank() -> Image(
                             painter = painterResource(searchEngine.iconRes),
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                             contentScale = ContentScale.Fit,
                         )
-                        secure -> Icon(Icons.Rounded.Lock, null, Modifier.size(15.dp), tint = AlyaSuccess)
-                        else -> Icon(Icons.Rounded.Public, null, Modifier.size(15.dp), tint = AlyaMuted)
+                        secure -> Icon(Icons.Rounded.Lock, null, Modifier.size(14.dp), tint = AlyaSuccess)
+                        else -> Icon(Icons.Rounded.Public, null, Modifier.size(14.dp), tint = AlyaMuted)
                     }
                 }
 
@@ -1711,7 +1736,7 @@ private fun AddressField(
                 singleLine = true,
                 textStyle = TextStyle(
                     color = AlyaTextPrime,
-                    fontSize = 13.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 cursorBrush = SolidColor(AlyaAccent),
@@ -1740,15 +1765,15 @@ private fun AddressField(
             if (active && address.isNotEmpty()) {
                 IconAction(
                     description = "Clear address",
-                    size = 30.dp,
+                    size = 28.dp,
                     onClick = { onValueChange("") },
                 ) {
-                    Icon(Icons.Rounded.Close, null, Modifier.size(15.dp), tint = AlyaMuted)
+                    Icon(Icons.Rounded.Close, null, Modifier.size(14.dp), tint = AlyaMuted)
                 }
             } else {
                 IconAction(
                     description = if (isListening) "Stop listening" else "Voice search",
-                    size = 30.dp,
+                    size = 28.dp,
                     selected = isListening,
                     tint = if (isListening) AlyaDanger else AlyaMuted,
                     onClick = onVoiceClick,
@@ -1756,17 +1781,17 @@ private fun AddressField(
                     Icon(
                         if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
                         null,
-                        Modifier.size(16.dp),
+                        Modifier.size(15.dp),
                     )
                 }
                 IconAction(
                     description = if (isAssistantOpen) "Close Alya assistant" else "Ask Alya",
-                    size = 30.dp,
+                    size = 28.dp,
                     selected = isAssistantOpen,
                     tint = if (isAssistantOpen) AlyaTeal else AlyaMuted,
                     onClick = onAssistantClick,
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(15.dp))
+                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(14.dp))
                 }
             }
         }
