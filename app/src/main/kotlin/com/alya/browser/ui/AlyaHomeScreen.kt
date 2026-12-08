@@ -168,21 +168,31 @@ fun AlyaHomeScreen(
             ),
     ) {
         val compact = maxHeight < 620.dp
-        val horizontalPadding = if (maxWidth >= 760.dp) 40.dp else 20.dp
-        val topSpace = if (compact) 10.dp else 36.dp
-        val columns = if (maxWidth >= 340.dp) 3 else 2
-        val contentWidth = if (maxWidth >= 760.dp) 660.dp else maxWidth
+        val horizontalPadding = when {
+            maxWidth >= 900.dp -> 48.dp
+            maxWidth >= 600.dp -> 32.dp
+            else -> 18.dp
+        }
+        val topSpace = if (compact) 8.dp else 24.dp
+        val columns = when {
+            maxWidth >= 1000.dp -> 6
+            maxWidth >= 760.dp -> 5
+            maxWidth >= 560.dp -> 4
+            maxWidth >= 380.dp -> 3
+            else -> 2
+        }
+        val contentWidth = if (maxWidth >= 760.dp) 980.dp else maxWidth
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = horizontalPadding, vertical = 16.dp),
+                .padding(horizontal = horizontalPadding, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(topSpace))
 
-            AppLogo(size = if (compact) 56.dp else 72.dp, cornerRadius = 18.dp)
+            AppLogo(size = if (compact) 52.dp else 64.dp, cornerRadius = 16.dp)
 
             if (incognito) {
                 Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
@@ -220,11 +230,11 @@ fun AlyaHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
+            Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
 
             Surface(
                 color = AlyaElevated,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
                     if (focused) AlyaAccent.copy(alpha = 0.8f) else AlyaBorder.copy(alpha = 0.55f),
@@ -232,17 +242,17 @@ fun AlyaHomeScreen(
                 modifier = Modifier
                     .widthIn(max = 620.dp)
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(48.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 6.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Image(
                         painter = painterResource(searchEngine.iconRes),
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(17.dp),
                         contentScale = ContentScale.Fit,
                     )
                     BasicTextField(
@@ -284,13 +294,13 @@ fun AlyaHomeScreen(
                             onClick = { query = "" },
                             color = AlyaInk,
                             shape = CircleShape,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(28.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "Clear search",
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(14.dp),
                                     tint = AlyaMuted,
                                 )
                             }
@@ -299,14 +309,14 @@ fun AlyaHomeScreen(
                     Surface(
                         onClick = submit,
                         color = if (query.isBlank()) AlyaAccent.copy(alpha = 0.35f) else AlyaAccent,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.size(42.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.size(38.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = "Search",
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(18.dp),
                                 tint = AlyaInk,
                             )
                         }
@@ -314,11 +324,11 @@ fun AlyaHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(if (compact) 18.dp else 26.dp))
+            Spacer(Modifier.height(if (compact) 14.dp else 18.dp))
 
             Column(
                 modifier = Modifier.widthIn(max = contentWidth).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -391,11 +401,12 @@ fun AlyaHomeScreen(
                 links.map(::homeShortcutFor).chunked(columns).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         rowItems.forEach { shortcut ->
                             QuickLinkTile(
                                 shortcut = shortcut,
+                                compact = compact,
                                 onClick = { onOpenUrl(shortcut.url) },
                                 modifier = Modifier.weight(1f),
                             )
@@ -407,7 +418,7 @@ fun AlyaHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -425,7 +436,7 @@ fun AlyaHomeScreen(
                     fontSize = 10.sp,
                 )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
         }
     }
 }
@@ -433,6 +444,7 @@ fun AlyaHomeScreen(
 @Composable
 private fun QuickLinkTile(
     shortcut: HomeShortcut,
+    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -449,18 +461,18 @@ private fun QuickLinkTile(
         onClick = onClick,
         interactionSource = interactionSource,
         color = AlyaElevated,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier
-            .height(110.dp)
+            .height(if (compact) 90.dp else 96.dp)
             .scale(scale),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Box(
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(30.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 val iconRes = if (isLight) {
@@ -472,23 +484,23 @@ private fun QuickLinkTile(
                     Image(
                         painter = painterResource(iconRes),
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(26.dp),
                         contentScale = ContentScale.Fit,
                     )
                 } else {
                     Icon(
                         Icons.Rounded.Public,
                         contentDescription = null,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                         tint = AlyaAccent,
                     )
                 }
             }
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
                 shortcut.label,
                 color = AlyaTextPrime,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -497,7 +509,7 @@ private fun QuickLinkTile(
             Text(
                 shortcut.purpose,
                 color = AlyaMuted,
-                fontSize = 9.5.sp,
+                fontSize = 9.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
