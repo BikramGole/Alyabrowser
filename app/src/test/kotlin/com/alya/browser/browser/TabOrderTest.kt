@@ -31,6 +31,22 @@ class TabOrderTest {
     }
 
     @Test
+    fun reordersTabsBeforeAndAfterTarget() {
+        assertEquals(listOf(2L, 1L, 3L), reorderTabIds(listOf(1L, 2L, 3L), 1L, 2L))
+        assertEquals(listOf(1L, 3L, 2L), reorderTabIds(listOf(1L, 2L, 3L), 2L, 3L))
+        assertEquals(listOf(1L, 3L, 2L), reorderTabIds(listOf(1L, 2L, 3L), 3L, 2L))
+        assertEquals(listOf(2L, 3L, 1L), reorderTabIds(listOf(1L, 2L, 3L), 1L, 3L))
+    }
+
+    @Test
+    fun rejectsInvalidReorders() {
+        assertNull(reorderTabIds(listOf(1L, 2L), 1L, 1L))
+        assertNull(reorderTabIds(listOf(1L, 2L), 9L, 1L))
+        assertNull(reorderTabIds(listOf(1L, 2L), 1L, 9L))
+        assertNull(reorderTabIds(emptyList(), 1L, 2L))
+    }
+
+    @Test
     fun cyclingWrapsInBothDirections() {
         val ids = listOf(1L, 2L, 3L)
 
