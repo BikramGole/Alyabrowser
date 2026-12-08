@@ -34,6 +34,20 @@ class HomeLinks(private val prefs: SharedPreferences) {
         persist()
     }
 
+    fun update(url: String, label: String, newUrl: String): Boolean {
+        val updated = updatedHomeLinks(entries, url, label, newUrl) ?: return false
+        entries = updated
+        persist()
+        return true
+    }
+
+    fun move(url: String, delta: Int): Boolean {
+        val updated = movedHomeLinks(entries, url, delta) ?: return false
+        entries = updated
+        persist()
+        return true
+    }
+
     fun reset() {
         entries = DEFAULT_LINKS
         prefs.edit().remove(KEY_HOME_LINKS).apply()
@@ -59,6 +73,38 @@ class HomeLinks(private val prefs: SharedPreferences) {
             HomeLink("Abyssal", "https://abyssal-oath.vercel.app/"),
         )
     }
+}
+
+internal fun movedHomeLinks(
+    links: List<HomeLink>,
+    url: String,
+    delta: Int,
+): List<HomeLink>? {
+    val index = links.indexOfFirst { it.url == url }
+    if (index < 0) return null
+    val target = index + delta
+    if (target !in links.indices) return null
+    val updated = links.toMutableList()
+    val entry = updated.removeAt(index)
+    updated.add(target, entry)
+    return updated
+}
+
+internal fun updatedHomeLinks(
+    links: List<HomeLink>,
+    url: String,
+    label: String,
+    newUrl: String,
+): List<HomeLink>? {
+    val normalized = normalize(newUrl) ?: return null
+    val index = links.indexOfFirst { it.url == url }
+    if (index < 0) return null
+    if (links.any { it.url == normalized && it.url != url }) return null
+    val entry = HomeLink(
+        label = label.trim().ifBlank { hostOf(normalized) },
+        url = normalized,
+    )
+    return links.toMutableList().also { it[index] = entry }
 }
 
 private fun normalize(raw: String): String? {
