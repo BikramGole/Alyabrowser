@@ -475,6 +475,8 @@ private fun AlyaBrowser(
         onEnterPictureInPicture = onEnterPictureInPicture,
         homeLinks = homeLinks.entries,
         onAddHomeLink = homeLinks::add,
+        onUpdateHomeLink = homeLinks::update,
+        onMoveHomeLink = homeLinks::move,
         onRemoveHomeLink = homeLinks::remove,
         onResetHomeLinks = homeLinks::reset,
         voiceStatus = voiceUi.statusText,
