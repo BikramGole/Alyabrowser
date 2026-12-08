@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -28,15 +28,19 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,26 +71,51 @@ fun HomeCustomizeOverlay(
     visible: Boolean,
     links: List<HomeLink>,
     onAdd: (String, String) -> Boolean,
+    onUpdate: (String, String, String) -> Boolean,
+    onMove: (String, Int) -> Unit,
     onRemove: (String) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var label by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    var editingUrl by remember { mutableStateOf<String?>(null) }
     var showError by remember { mutableStateOf(false) }
+
+    fun resetForm() {
+        label = ""
+        url = ""
+        editingUrl = null
+        showError = false
+    }
 
     fun submit() {
         if (url.isBlank()) {
             showError = true
             return
         }
-        if (onAdd(label, url)) {
-            label = ""
-            url = ""
-            showError = false
+        val editing = editingUrl
+        val success = if (editing != null) {
+            onUpdate(editing, label, url)
+        } else {
+            onAdd(label, url)
+        }
+        if (success) {
+            resetForm()
         } else {
             showError = true
         }
+    }
+
+    fun startEdit(link: HomeLink) {
+        editingUrl = link.url
+        label = link.label
+        url = link.url
+        showError = false
+    }
+
+    LaunchedEffect(visible) {
+        if (!visible) resetForm()
     }
 
     AnimatedVisibility(
@@ -208,13 +237,40 @@ fun HomeCustomizeOverlay(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    Icons.Rounded.Add,
-                                    contentDescription = "Add shortcut",
+                                    if (editingUrl != null) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = if (editingUrl != null) {
+                                        "Save shortcut"
+                                    } else {
+                                        "Add shortcut"
+                                    },
                                     modifier = Modifier.size(19.dp),
                                     tint = Color(0xFF1B120A),
                                 )
                             }
                         }
+                        if (editingUrl != null) {
+                            IconAction(
+                                description = "Cancel editing",
+                                size = 40.dp,
+                                onClick = { resetForm() },
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                    tint = AlyaMuted,
+                                )
+                            }
+                        }
+                    }
+
+                    if (editingUrl != null) {
+                        Text(
+                            "Editing ${label.ifBlank { "shortcut" }}",
+                            color = AlyaAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
 
                     if (showError) {
@@ -237,7 +293,7 @@ fun HomeCustomizeOverlay(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.heightIn(max = 300.dp),
                         ) {
-                            items(links, key = { it.url }) { link ->
+                            itemsIndexed(links, key = { _, link -> link.url }) { index, link ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -245,9 +301,9 @@ fun HomeCustomizeOverlay(
                                             AlyaElevated.copy(alpha = 0.55f),
                                             RoundedCornerShape(12.dp),
                                         )
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
@@ -267,8 +323,47 @@ fun HomeCustomizeOverlay(
                                         )
                                     }
                                     IconAction(
+                                        description = "Move ${link.label} up",
+                                        size = 28.dp,
+                                        enabled = index > 0,
+                                        onClick = { onMove(link.url, -1) },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.KeyboardArrowUp,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = AlyaMuted,
+                                        )
+                                    }
+                                    IconAction(
+                                        description = "Move ${link.label} down",
+                                        size = 28.dp,
+                                        enabled = index < links.lastIndex,
+                                        onClick = { onMove(link.url, 1) },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = AlyaMuted,
+                                        )
+                                    }
+                                    IconAction(
+                                        description = "Edit ${link.label}",
+                                        size = 28.dp,
+                                        selected = editingUrl == link.url,
+                                        onClick = { startEdit(link) },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = if (editingUrl == link.url) AlyaAccent else AlyaMuted,
+                                        )
+                                    }
+                                    IconAction(
                                         description = "Remove ${link.label}",
-                                        size = 30.dp,
+                                        size = 28.dp,
                                         onClick = { onRemove(link.url) },
                                     ) {
                                         Icon(
