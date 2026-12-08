@@ -47,7 +47,13 @@ data class BrowserTab(
     val lastError: String? = null,
     val favicon: Bitmap? = null,
     val incognito: Boolean = false,
+    val groupId: Long? = null,
     val webAppManifest: WebAppManifest? = null,
+)
+
+data class TabGroup(
+    val id: Long,
+    val name: String,
 )
 
 private data class TabEngine(
@@ -120,6 +126,7 @@ class BrowserSessionHost(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val recentTabIds = mutableListOf<Long>()
     private var nextId = 1L
+    private var nextGroupId = 1L
     private var nextPermissionId = 1L
     private var pendingPermission: PendingPermission? = null
 
@@ -138,6 +145,10 @@ class BrowserSessionHost(
     var contentFullScreen by mutableStateOf(false)
         private set
     var blockedNavigation by mutableStateOf<BlockedNavigation?>(null)
+        private set
+    var tabGroups by mutableStateOf(listOf<TabGroup>())
+        private set
+    var collapsedGroups by mutableStateOf(setOf<Long>())
         private set
 
     private var fullScreenSession: GeckoSession? = null
@@ -171,13 +182,14 @@ class BrowserSessionHost(
     val activeTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == activeTabId }
 
-    fun openTab(incognito: Boolean = false): Long {
+    fun openTab(incognito: Boolean = false, groupId: Long? = null): Long {
         blockedNavigation = null
         if (contentFullScreen) exitContentFullScreen()
         stopAutoScroll()
         splitTabId = null
         val id = nextId++
-        tabs = tabs + BrowserTab(id, incognito = incognito)
+        val group = groupId?.takeIf { candidate -> tabGroups.any { it.id == candidate } }
+        tabs = tabs + BrowserTab(id, incognito = incognito, groupId = group)
         activeTabId = id
         markRecent(id)
         syncActiveState()
@@ -248,6 +260,7 @@ class BrowserSessionHost(
             splitTabId = null
             recentTabIds.clear()
             recentTabIds += onlyId
+            pruneGroups()
             syncActiveState()
             return
         }
@@ -267,7 +280,56 @@ class BrowserSessionHost(
             activeTabId = next
             markRecent(next)
         }
+        pruneGroups()
         syncActiveState()
+    }
+
+    fun moveTab(draggedId: Long, targetId: Long) {
+        val target = tabs.firstOrNull { it.id == targetId } ?: return
+        val order = reorderTabIds(tabs.map { it.id }, draggedId, targetId) ?: return
+        val byId = tabs.associateBy { it.id }
+        tabs = order.mapNotNull { id ->
+            val tab = byId[id] ?: return@mapNotNull null
+            if (id == draggedId) tab.copy(groupId = target.groupId) else tab
+        }
+        pruneGroups()
+    }
+
+    fun createGroup(name: String, tabId: Long): Long? {
+        if (tabs.none { it.id == tabId }) return null
+        val id = nextGroupId++
+        val label = name.trim().ifBlank { "Group ${tabGroups.size + 1}" }
+        tabGroups = tabGroups + TabGroup(id, label)
+        tabs = tabs.map { if (it.id == tabId) it.copy(groupId = id) else it }
+        return id
+    }
+
+    fun renameGroup(groupId: Long, name: String) {
+        val label = name.trim()
+        if (label.isEmpty()) return
+        tabGroups = tabGroups.map { if (it.id == groupId) it.copy(name = label) else it }
+    }
+
+    fun ungroup(groupId: Long) {
+        if (tabGroups.none { it.id == groupId }) return
+        tabs = tabs.map { if (it.groupId == groupId) it.copy(groupId = null) else it }
+        tabGroups = tabGroups.filterNot { it.id == groupId }
+        collapsedGroups = collapsedGroups - groupId
+    }
+
+    fun setTabGroup(tabId: Long, groupId: Long?) {
+        if (groupId != null && tabGroups.none { it.id == groupId }) return
+        tabs = tabs.map { if (it.id == tabId) it.copy(groupId = groupId) else it }
+        pruneGroups()
+    }
+
+    fun toggleGroupCollapsed(groupId: Long) {
+        if (tabGroups.none { it.id == groupId }) return
+        collapsedGroups = if (groupId in collapsedGroups) {
+            collapsedGroups - groupId
+        } else {
+            collapsedGroups + groupId
+        }
     }
 
     fun exitContentFullScreen() {
@@ -989,6 +1051,12 @@ class BrowserSessionHost(
 
     private fun update(id: Long, transform: (BrowserTab) -> BrowserTab) {
         tabs = tabs.map { tab -> if (tab.id == id) transform(tab) else tab }
+    }
+
+    private fun pruneGroups() {
+        val used = tabs.mapNotNull { it.groupId }.toSet()
+        if (tabGroups.any { it.id !in used }) tabGroups = tabGroups.filter { it.id in used }
+        if (collapsedGroups.any { it !in used }) collapsedGroups = collapsedGroups.intersect(used)
     }
 
     private fun hostFor(url: String?): String = runCatching { Uri.parse(url).host }
