@@ -125,6 +125,9 @@ class BrowserSessionHost(
     private val faviconLoader = FaviconLoader()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val recentTabIds = mutableListOf<Long>()
+    private val lastCommittedPages = mutableMapOf<Long, BrowserTab>()
+    private val rememberedDownloadUrls = LinkedHashSet<String>()
+    private val downloadingTabIds = mutableSetOf<Long>()
     private var nextId = 1L
     private var nextGroupId = 1L
     private var nextPermissionId = 1L
@@ -260,6 +263,8 @@ class BrowserSessionHost(
             splitTabId = null
             recentTabIds.clear()
             recentTabIds += onlyId
+            lastCommittedPages.remove(onlyId)
+            downloadingTabIds.remove(onlyId)
             pruneGroups()
             syncActiveState()
             return
@@ -273,6 +278,8 @@ class BrowserSessionHost(
         }
         tabs = tabs.filterNot { it.id == id }
         recentTabIds.remove(id)
+        lastCommittedPages.remove(id)
+        downloadingTabIds.remove(id)
         if (activeTabId == id) {
             splitTabId = null
             val next = chooseTabAfterClose(tabs.map { it.id }, recentTabIds, closingIndex)
@@ -795,8 +802,10 @@ class BrowserSessionHost(
             isTopLevel: Boolean,
         ) {
             if (!isTopLevel) return
+            val target = url.orEmpty()
+            if (target.isNotBlank() && target in rememberedDownloadUrls) return
             update(id) {
-                it.copy(url = url.orEmpty())
+                it.copy(url = target)
             }
         }
 
@@ -851,6 +860,8 @@ class BrowserSessionHost(
 
     private fun progressDelegate(id: Long) = object : GeckoSession.ProgressDelegate {
         override fun onPageStart(session: GeckoSession, url: String) {
+            if (url in rememberedDownloadUrls) return
+            downloadingTabIds.remove(id)
             update(id) {
                 it.copy(
                     url = url,
@@ -865,6 +876,12 @@ class BrowserSessionHost(
 
         override fun onPageStop(session: GeckoSession, success: Boolean) {
             val tab = tabs.firstOrNull { it.id == id }
+            if (tab != null && tab.url in rememberedDownloadUrls) {
+                update(id) {
+                    it.copy(loading = false, progress = 100, lastError = null)
+                }
+                return
+            }
             update(id) {
                 it.copy(
                     loading = false,
@@ -873,6 +890,7 @@ class BrowserSessionHost(
                 )
             }
             if (success && tab != null && tab.url.isNotBlank()) {
+                lastCommittedPages[id] = tab.copy(loading = false, progress = 100, lastError = null)
                 if (!tab.incognito) onPageVisited?.invoke(tab.url, tab.title)
                 loadFavicon(id, tab.url)
             }
@@ -885,7 +903,11 @@ class BrowserSessionHost(
 
     private fun contentDelegate(id: Long) = object : GeckoSession.ContentDelegate {
         override fun onTitleChange(session: GeckoSession, title: String?) {
-            if (!title.isNullOrBlank()) update(id) { it.copy(title = title) }
+            if (id in downloadingTabIds) return
+            if (!title.isNullOrBlank()) {
+                update(id) { it.copy(title = title) }
+                lastCommittedPages[id]?.let { lastCommittedPages[id] = it.copy(title = title) }
+            }
         }
 
         override fun onCrash(session: GeckoSession) {
@@ -897,6 +919,22 @@ class BrowserSessionHost(
         }
 
         override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+            val previous = lastCommittedPages[id]
+            rememberDownload(response.uri)
+            downloadingTabIds.add(id)
+            update(id) { current ->
+                val restored = if (previous != null && previous.url.isNotBlank()) {
+                    current.copy(
+                        title = previous.title,
+                        url = previous.url,
+                        favicon = previous.favicon,
+                        webAppManifest = previous.webAppManifest,
+                    )
+                } else {
+                    current.copy(title = "New tab", url = "", favicon = null, webAppManifest = null)
+                }
+                restored.copy(loading = false, progress = 100, lastError = null)
+            }
             onDownload?.invoke(response)
         }
 
@@ -1040,12 +1078,23 @@ class BrowserSessionHost(
         while (recentTabIds.size > tabs.size) recentTabIds.removeAt(recentTabIds.lastIndex)
     }
 
+    private fun rememberDownload(url: String) {
+        if (url.isBlank()) return
+        rememberedDownloadUrls.add(url)
+        while (rememberedDownloadUrls.size > MAX_REMEMBERED_DOWNLOADS) {
+            rememberedDownloadUrls.remove(rememberedDownloadUrls.first())
+        }
+    }
+
     private fun loadFavicon(id: Long, pageUrl: String) {
         faviconLoader.load(pageUrl) { bitmap ->
             if (bitmap == null) return@load
             val current = tabs.firstOrNull { it.id == id } ?: return@load
             if (!FaviconPolicy.sameOrigin(current.url, pageUrl)) return@load
             update(id) { it.copy(favicon = bitmap) }
+            lastCommittedPages[id]?.let { committed ->
+                if (committed.url == pageUrl) lastCommittedPages[id] = committed.copy(favicon = bitmap)
+            }
         }
     }
 
@@ -1066,6 +1115,7 @@ class BrowserSessionHost(
 
     private companion object {
         const val AUTO_SCROLL_INTERVAL_MS = 32L
+        const val MAX_REMEMBERED_DOWNLOADS = 64
     }
 }
 
