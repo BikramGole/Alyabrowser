@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import com.alya.browser.ai.AiConfig
 import com.alya.browser.ai.AiOrchestrator
 import com.alya.browser.ai.AiOutcome
+import com.alya.browser.ai.AiSettingsStore
 import com.alya.browser.ai.OpenRouterClient
 import com.alya.browser.browser.BrowserAction
 import com.alya.browser.browser.BrowserActionParser
@@ -157,8 +158,6 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val PREFS_NAME = "alya_ai_settings"
-private const val KEY_API_KEY = "openrouter_api_key"
-private const val KEY_MODEL = "openrouter_model"
 private const val KEY_THEME = "theme_palette"
 private const val KEY_SEARCH_ENGINE = "search_engine"
 private const val KEY_SIDEBAR_EXPANDED = "sidebar_expanded"
@@ -269,14 +268,8 @@ private fun AlyaBrowser(
     }
     val orchestrator = remember { AiOrchestrator(OpenRouterClient()) }
     val scope = rememberCoroutineScope()
-    var aiConfig by remember {
-        mutableStateOf(
-            AiConfig(
-                apiKey = prefs.getString(KEY_API_KEY, "").orEmpty(),
-                model = prefs.getString(KEY_MODEL, AiConfig.DEFAULT_MODEL) ?: AiConfig.DEFAULT_MODEL,
-            ),
-        )
-    }
+    val aiSettings = remember(prefs) { AiSettingsStore(prefs) }
+    var aiConfig by remember { mutableStateOf(aiSettings.load()) }
     var assistantEntries by remember { mutableStateOf(listOf<AssistantEntry>()) }
     var nextEntryId by remember { mutableLongStateOf(1L) }
     var isAiBusy by remember { mutableStateOf(false) }
@@ -522,10 +515,7 @@ private fun AlyaBrowser(
         },
         onSaveAiConfig = { updated ->
             aiConfig = updated
-            prefs.edit()
-                .putString(KEY_API_KEY, updated.apiKey)
-                .putString(KEY_MODEL, updated.model.ifBlank { AiConfig.DEFAULT_MODEL })
-                .apply()
+            aiSettings.save(updated)
             appendEntry(
                 fromUser = false,
                 text = if (updated.isConfigured) {
