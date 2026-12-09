@@ -146,11 +146,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -277,7 +279,9 @@ fun BrowserScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
     val context = LocalContext.current
-    var address by rememberSaveable(activeId) { mutableStateOf(activeTab?.url.orEmpty()) }
+    var address by rememberSaveable(activeId, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(activeTab?.url.orEmpty()))
+    }
     var isEditingAddress by remember(activeId) { mutableStateOf(false) }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -310,7 +314,9 @@ fun BrowserScreen(
     }
 
     LaunchedEffect(activeTab?.url, isEditingAddress) {
-        if (!isEditingAddress) address = activeTab?.url.orEmpty()
+        if (!isEditingAddress) {
+            address = TextFieldValue(activeTab?.url.orEmpty())
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -320,7 +326,7 @@ fun BrowserScreen(
     val submitAddress = {
         isEditingAddress = false
         keyboard?.hide()
-        onSubmit(address)
+        onSubmit(address.text)
         browser.requestContentFocus(activeId)
     }
 
@@ -1180,7 +1186,7 @@ fun BrowserScreen(
 @Composable
 private fun AddressToolbar(
     activeTab: BrowserTab?,
-    address: String,
+    address: TextFieldValue,
     searchEngine: SearchEngine,
     isEditing: Boolean,
     showForward: Boolean,
@@ -1191,7 +1197,7 @@ private fun AddressToolbar(
     isLightTheme: Boolean,
     desktopMode: Boolean,
     focusRequester: FocusRequester,
-    onAddressChange: (String) -> Unit,
+    onAddressChange: (TextFieldValue) -> Unit,
     onEditingChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     onBack: () -> Unit,
@@ -1558,7 +1564,7 @@ private fun BrowserMenuItem(
 @Composable
 private fun AddressField(
     modifier: Modifier,
-    address: String,
+    address: TextFieldValue,
     searchEngine: SearchEngine,
     title: String,
     url: String,
@@ -1570,7 +1576,7 @@ private fun AddressField(
     isListening: Boolean,
     isAssistantOpen: Boolean,
     focusRequester: FocusRequester,
-    onValueChange: (String) -> Unit,
+    onValueChange: (TextFieldValue) -> Unit,
     onEditingChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     onVoiceClick: () -> Unit,
@@ -1578,7 +1584,16 @@ private fun AddressField(
     onReload: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var selectAllOnFocus by remember { mutableStateOf(false) }
     var showPageInfo by remember { mutableStateOf(false) }
+    LaunchedEffect(isEditing, selectAllOnFocus) {
+        if (selectAllOnFocus) {
+            if (isEditing && address.text.isNotEmpty()) {
+                onValueChange(address.copy(selection = TextRange(0, address.text.length)))
+            }
+            selectAllOnFocus = false
+        }
+    }
     val context = LocalContext.current
     val active = focused || isEditing
     val secure = url.startsWith("https://")
@@ -1730,6 +1745,7 @@ private fun AddressField(
                     .weight(1f)
                     .focusRequester(focusRequester)
                     .onFocusChanged {
+                        if (it.isFocused && !focused) selectAllOnFocus = true
                         focused = it.isFocused
                         onEditingChange(it.isFocused)
                     },
@@ -1744,7 +1760,7 @@ private fun AddressField(
                 keyboardActions = KeyboardActions(onGo = { onSubmit() }),
                 decorationBox = { inner ->
                     Box {
-                        if (address.isEmpty()) {
+                        if (address.text.isEmpty()) {
                             Text(
                                 if (isIncognito) {
                                     "Search privately or enter address"
@@ -1762,11 +1778,11 @@ private fun AddressField(
                 },
             )
 
-            if (active && address.isNotEmpty()) {
+            if (active && address.text.isNotEmpty()) {
                 IconAction(
                     description = "Clear address",
                     size = 28.dp,
-                    onClick = { onValueChange("") },
+                    onClick = { onValueChange(TextFieldValue("")) },
                 ) {
                     Icon(Icons.Rounded.Close, null, Modifier.size(14.dp), tint = AlyaMuted)
                 }
@@ -2325,7 +2341,7 @@ private fun SettingsCard(
     ) {
         Text("OpenRouter", color = AlyaTextPrime, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "Stored locally on this device. Leave blank to use local preview mode.",
+            "Encrypted on this device with Android Keystore. Leave blank to use local preview mode.",
             color = AlyaMuted,
             fontSize = 11.sp,
         )
