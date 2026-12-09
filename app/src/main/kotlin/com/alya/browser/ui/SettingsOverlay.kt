@@ -112,7 +112,7 @@ private enum class SettingsPage {
     val subtitle: String
         get() = when (this) {
             HUB -> "Make Alya feel like yours."
-            GENERAL -> "Homepage, startup, default browser"
+            GENERAL -> "Homepage, startup, page display"
             APPEARANCE -> "Themes, horizontal/vertical tabs, toolbar"
             SEARCH_ENGINE -> "Default search engine and suggestions"
             TABS -> "Tab behavior, groups, sessions"
@@ -336,7 +336,7 @@ private fun SettingsHub(
         SettingsHubRow(
             icon = Icons.Rounded.Tune,
             title = "General",
-            subtitle = "Homepage, startup, default browser",
+            subtitle = "Homepage, startup, page display",
             onClick = onOpenGeneral,
         )
         SettingsHubRow(
@@ -354,7 +354,7 @@ private fun SettingsHub(
         SettingsHubRow(
             icon = Icons.Rounded.Shield,
             title = "Privacy & Security",
-            subtitle = "Ad blocker, trackers, cookies, permissions",
+            subtitle = "Tracking protection, cookies, permissions",
             onClick = onOpenPrivacy,
         )
         SettingsHubRow(
@@ -512,7 +512,7 @@ private fun GeneralSettings(
     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
     SectionLabel("DEFAULT BROWSER")
     Text(
-        "Alya can be set as the default browser from Android's system settings. This screen cannot change the system default.",
+        "Alya does not register as the system default browser yet. Open links by pasting them here or from Home shortcuts.",
         color = AlyaMuted,
         fontSize = 10.sp,
         lineHeight = 14.sp,
@@ -591,8 +591,14 @@ private fun TabsSettings() {
     InfoRow(Icons.Rounded.Tab, "Restore on launch", "Not persisted yet")
     HorizontalDivider(color = AlyaBorder.copy(alpha = 0.7f))
     SectionLabel("GROUPS & SESSIONS")
-    InfoRow(Icons.Rounded.Tab, "Tab groups", "Coming soon")
-    InfoRow(Icons.Rounded.Tab, "Saved sessions", "Coming soon")
+    InfoRow(Icons.Rounded.Tab, "Tab groups", "In vertical tab rail")
+    InfoRow(Icons.Rounded.Tab, "Saved sessions", "Not persisted yet")
+    Text(
+        "Switch to vertical tabs in Appearance, then long-press a tab to create, move, or rename a group.",
+        color = AlyaMuted,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+    )
 }
 
 @Composable
