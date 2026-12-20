@@ -1,15 +1,14 @@
 package com.alya.browser.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,25 +48,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +86,7 @@ import com.alya.browser.chess.pieceColor
 import com.alya.browser.chess.pieceType
 import com.alya.browser.chess.rankOf
 import com.alya.browser.chess.squareOf
+import com.alya.browser.chess.squareName
 import com.alya.browser.chess.ChessAi
 import com.alya.browser.ui.theme.AlyaAccent
 import com.alya.browser.ui.theme.AlyaAccentSoft
@@ -100,7 +101,6 @@ import com.alya.browser.ui.theme.AlyaTeal
 import com.alya.browser.ui.theme.AlyaTextPrime
 import com.alya.browser.ui.theme.LocalAlyaPalette
 import kotlin.math.abs
-import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -117,16 +117,6 @@ fun ChessOverlay(
     ) {
         ChessGameSurface(onDismiss = onDismiss)
     }
-}
-
-private fun pieceGlyph(type: Int): String = when (type) {
-    PieceType.PAWN -> "\u265F"
-    PieceType.KNIGHT -> "\u265E"
-    PieceType.BISHOP -> "\u265D"
-    PieceType.ROOK -> "\u265C"
-    PieceType.QUEEN -> "\u265B"
-    PieceType.KING -> "\u265A"
-    else -> ""
 }
 
 private fun pieceName(type: Int): String = when (type) {
@@ -153,18 +143,6 @@ private fun visualCell(square: Int, flipped: Boolean): Pair<Int, Int> {
     return col to row
 }
 
-private fun squareAtPoint(point: Offset, width: Float, height: Float, flipped: Boolean): Int {
-    if (width <= 0f || height <= 0f) return -1
-    val cellWidth = width / 8f
-    val cellHeight = height / 8f
-    val col = (point.x / cellWidth).toInt()
-    val row = (point.y / cellHeight).toInt()
-    if (col !in 0..7 || row !in 0..7) return -1
-    val file = if (flipped) 7 - col else col
-    val rank = if (flipped) row else 7 - row
-    return squareOf(file, rank)
-}
-
 @Composable
 private fun ChessGameSurface(onDismiss: () -> Unit) {
     val palette = LocalAlyaPalette.current
@@ -175,14 +153,9 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
     var game by remember { mutableStateOf(ChessGame()) }
     var selectedSquare by remember { mutableStateOf<Int?>(null) }
     var pendingPromotion by remember { mutableStateOf<List<ChessMove>?>(null) }
-    var draggingFrom by remember { mutableStateOf<Int?>(null) }
-    var dragPosition by remember { mutableStateOf<Offset?>(null) }
     var thinking by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var showResignConfirm by remember { mutableStateOf(false) }
-    var animatingMove by remember { mutableStateOf<ChessMove?>(null) }
-    var previousHistorySize by remember { mutableIntStateOf(0) }
-    val animationProgress = remember { Animatable(1f) }
 
     val legalMoves = remember(game) { game.legalMoves() }
     val selectedTargets = remember(legalMoves, selectedSquare, game.position) {
@@ -201,8 +174,6 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
         game = next
         selectedSquare = null
         pendingPromotion = null
-        draggingFrom = null
-        dragPosition = null
         notice = null
     }
 
@@ -223,13 +194,9 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
         game = ChessGame()
         selectedSquare = null
         pendingPromotion = null
-        draggingFrom = null
-        dragPosition = null
         thinking = false
         notice = null
         showResignConfirm = false
-        animatingMove = null
-        previousHistorySize = 0
         started = true
     }
 
@@ -253,8 +220,6 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
         game = next
         selectedSquare = null
         pendingPromotion = null
-        draggingFrom = null
-        dragPosition = null
         notice = null
     }
 
@@ -305,48 +270,9 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
         }
     }
 
-    fun handleDragStart(square: Int, point: Offset): Boolean {
-        if (square < 0 || !started || game.isOver || thinking) return false
-        if (game.sideToMove != playerColor || pendingPromotion != null) return false
-        val piece = game.position.board[square]
-        if (pieceColor(piece) != playerColor) return false
-        if (legalMoves.none { it.from == square }) return false
-        selectedSquare = square
-        draggingFrom = square
-        dragPosition = point
-        return true
-    }
-
-    fun handleDragMove(point: Offset) {
-        if (draggingFrom != null) dragPosition = point
-    }
-
-    fun handleDragEnd(square: Int) {
-        val source = draggingFrom
-        draggingFrom = null
-        dragPosition = null
-        if (source == null) return
-        if (square >= 0 && square != source) {
-            val candidates = legalMoves.filter { it.from == source && it.to == square }
-            if (candidates.isNotEmpty()) {
-                tryMoves(candidates)
-            }
-        }
-    }
-
-    LaunchedEffect(game.history.size) {
-        val size = game.history.size
-        val grew = size == previousHistorySize + 1
-        previousHistorySize = size
-        if (grew) {
-            animatingMove = game.history.last().move
-            animationProgress.snapTo(0f)
-            try {
-                animationProgress.animateTo(1f, tween(170))
-            } finally {
-                animatingMove = null
-            }
-        }
+    fun clearSelection() {
+        selectedSquare = null
+        pendingPromotion = null
     }
 
     LaunchedEffect(started, game.position, game.status, playerColor, difficulty) {
@@ -435,8 +361,6 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
                     val aiColor = -playerColor
                     val playerCaptured = capturedPieces(game, playerColor)
                     val aiCaptured = capturedPieces(game, aiColor)
-                    val canInteract = !game.isOver && !thinking &&
-                        game.sideToMove == playerColor && pendingPromotion == null
 
                     val statusTitle: String
                     val statusDetail: String
@@ -552,15 +476,8 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
                                         selectedTargets = selectedTargets,
                                         lastMove = lastMove,
                                         checkSquare = checkSquare,
-                                        draggingFrom = draggingFrom,
-                                        dragPosition = dragPosition,
-                                        animatingMove = animatingMove,
-                                        animationProgress = animationProgress.value,
-                                        interactive = canInteract,
                                         onSquareTap = ::handleSquareTap,
-                                        onDragStart = ::handleDragStart,
-                                        onDragMove = ::handleDragMove,
-                                        onDragEnd = ::handleDragEnd,
+                                        onClearSelection = ::clearSelection,
                                         modifier = Modifier.size(boardSize),
                                     )
                                     PlayerStrip(
@@ -592,8 +509,6 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
                                     started = false
                                     selectedSquare = null
                                     pendingPromotion = null
-                                    draggingFrom = null
-                                    dragPosition = null
                                     notice = null
                                     thinking = false
                                 },
@@ -645,15 +560,8 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
                                     selectedTargets = selectedTargets,
                                     lastMove = lastMove,
                                     checkSquare = checkSquare,
-                                    draggingFrom = draggingFrom,
-                                    dragPosition = dragPosition,
-                                    animatingMove = animatingMove,
-                                    animationProgress = animationProgress.value,
-                                    interactive = canInteract,
                                     onSquareTap = ::handleSquareTap,
-                                    onDragStart = ::handleDragStart,
-                                    onDragMove = ::handleDragMove,
-                                    onDragEnd = ::handleDragEnd,
+                                    onClearSelection = ::clearSelection,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                                 )
                                 PlayerStrip(
@@ -678,8 +586,6 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
                                     started = false
                                     selectedSquare = null
                                     pendingPromotion = null
-                                    draggingFrom = null
-                                    dragPosition = null
                                     notice = null
                                     thinking = false
                                 },
@@ -1500,269 +1406,182 @@ private fun ChessBoard(
     selectedTargets: Map<Int, Boolean>,
     lastMove: ChessMove?,
     checkSquare: Int,
-    draggingFrom: Int?,
-    dragPosition: Offset?,
-    animatingMove: ChessMove?,
-    animationProgress: Float,
-    interactive: Boolean,
     onSquareTap: (Int) -> Unit,
-    onDragStart: (Int, Offset) -> Boolean,
-    onDragMove: (Offset) -> Unit,
-    onDragEnd: (Int) -> Unit,
+    onClearSelection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAlyaPalette.current
-    val textMeasurer = rememberTextMeasurer()
-    val currentOnTap by rememberUpdatedState(onSquareTap)
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
-    val currentOnDragMove by rememberUpdatedState(onDragMove)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val focusRequesters = remember { List(64) { FocusRequester() } }
+    val lightSquare = Color(0xFFC7C0B4)
+    val darkSquare = Color(0xFF746C78)
+    val lightCoordinate = Color(0xFF26292F).copy(alpha = 0.68f)
+    val darkCoordinate = Color(0xFFF5F1E8).copy(alpha = 0.76f)
 
-    val lightSquare = lerp(
-        palette.elevated,
-        palette.textPrime,
-        if (palette.isLight) 0.06f else 0.22f,
-    )
-    val darkSquare = if (palette.isLight) {
-        lerp(Color(0xFFE1D2BC), palette.accent, 0.34f)
-    } else {
-        lerp(palette.surface2, palette.accent, 0.28f)
+    fun focusNeighbor(square: Int, deltaRow: Int, deltaCol: Int) {
+        val (col, row) = visualCell(square, flipped)
+        val nextCol = (col + deltaCol).coerceIn(0, 7)
+        val nextRow = (row + deltaRow).coerceIn(0, 7)
+        val file = if (flipped) 7 - nextCol else nextCol
+        val rank = if (flipped) nextRow else 7 - nextRow
+        focusRequesters[squareOf(file, rank)].requestFocus()
     }
-    val whitePieceFill = Color(0xFFFAF6EC)
-    val whitePieceStroke = Color(0xFF23262B)
-    val blackPieceFill = Color(0xFF20232A)
-    val blackPieceStroke = Color(0xFFE8E1D4)
 
-    Canvas(
-        modifier = modifier
-            .pointerInput(flipped, interactive) {
-                if (!interactive) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val startSquare = squareAtPoint(down.position, size.width.toFloat(), size.height.toFloat(), flipped)
-                    var dragging = false
-                    var moved = false
-                    val pointerId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed) {
-                            val endSquare = squareAtPoint(
-                                change.position,
-                                size.width.toFloat(),
-                                size.height.toFloat(),
-                                flipped,
+    Column(modifier = modifier) {
+        for (row in 0..7) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                for (col in 0..7) {
+                    val file = if (flipped) 7 - col else col
+                    val rank = if (flipped) row else 7 - row
+                    val square = squareOf(file, rank)
+                    val piece = position.board[square]
+                    val isLight = (file + rank) % 2 == 1
+                    val selected = selectedSquare == square
+                    val isLastMove = lastMove != null &&
+                        (square == lastMove.from || square == lastMove.to)
+                    val isCheckedKing = checkSquare == square
+                    val targetCapture = selectedTargets[square]
+                    val pieceLabel = if (piece == 0) {
+                        "empty"
+                    } else {
+                        "${if (piece > 0) "white" else "black"} ${pieceName(pieceType(piece)).lowercase()}"
+                    }
+                    val description = buildString {
+                        append(squareName(square))
+                        append(", ")
+                        append(pieceLabel)
+                        if (selected) append(", selected")
+                        if (targetCapture != null) append(", legal destination")
+                    }
+                    val coordinateColor = if (isLight) lightCoordinate else darkCoordinate
+                    val interactionSource = remember { MutableInteractionSource() }
+                    var focused by remember { mutableStateOf(false) }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(if (isLight) lightSquare else darkSquare)
+                            .then(
+                                if (isLastMove) {
+                                    Modifier.background(palette.accent.copy(alpha = 0.26f))
+                                } else {
+                                    Modifier
+                                },
                             )
-                            if (dragging) {
-                                currentOnDragEnd(endSquare)
-                            } else if (!moved) {
-                                currentOnTap(startSquare)
-                            }
-                            break
-                        }
-                        if (!dragging) {
-                            val distance = (change.position - down.position).getDistance()
-                            if (distance > viewConfiguration.touchSlop) {
-                                moved = true
-                                if (currentOnDragStart(startSquare, down.position)) {
-                                    dragging = true
+                            .then(
+                                if (selected) {
+                                    Modifier.background(palette.accent.copy(alpha = 0.44f))
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (isCheckedKing) {
+                                    Modifier.background(palette.danger.copy(alpha = 0.55f))
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (focused) {
+                                    Modifier.border(2.dp, palette.accent)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .focusRequester(focusRequesters[square])
+                            .onFocusChanged { focused = it.isFocused }
+                            .onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (event.key) {
+                                    Key.DirectionUp -> {
+                                        focusNeighbor(square, -1, 0)
+                                        true
+                                    }
+                                    Key.DirectionDown -> {
+                                        focusNeighbor(square, 1, 0)
+                                        true
+                                    }
+                                    Key.DirectionLeft -> {
+                                        focusNeighbor(square, 0, -1)
+                                        true
+                                    }
+                                    Key.DirectionRight -> {
+                                        focusNeighbor(square, 0, 1)
+                                        true
+                                    }
+                                    Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter -> {
+                                        onSquareTap(square)
+                                        true
+                                    }
+                                    Key.Escape -> {
+                                        onClearSelection()
+                                        true
+                                    }
+                                    else -> false
                                 }
                             }
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { onSquareTap(square) },
+                            )
+                            .semantics { contentDescription = description },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (piece != 0) {
+                            ChessPieceIcon(
+                                piece = piece,
+                                modifier = Modifier.fillMaxSize(0.84f),
+                            )
                         }
-                        if (dragging) {
-                            currentOnDragMove(change.position)
-                            change.consume()
+                        if (targetCapture != null) {
+                            if (targetCapture) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize(0.86f)
+                                        .border(
+                                            width = 3.dp,
+                                            color = palette.accent.copy(alpha = 0.9f),
+                                            shape = CircleShape,
+                                        ),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize(0.26f)
+                                        .background(
+                                            color = palette.accent.copy(alpha = 0.72f),
+                                            shape = CircleShape,
+                                        ),
+                                )
+                            }
+                        }
+                        if (col == 0) {
+                            Text(
+                                rank.toString(),
+                                color = coordinateColor,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 4.dp, top = 2.dp),
+                            )
+                        }
+                        if (row == 7) {
+                            Text(
+                                ('a' + file).toString(),
+                                color = coordinateColor,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 4.dp, bottom = 1.dp),
+                            )
                         }
                     }
                 }
-            },
-    ) {
-        val width = size.width
-        val height = size.height
-        val cell = min(width, height) / 8f
-        if (cell <= 0f) return@Canvas
-
-        fun cellTopLeft(col: Int, row: Int): Offset = Offset(col * cell, row * cell)
-
-        fun squareCenter(square: Int): Offset {
-            val (col, row) = visualCell(square, flipped)
-            return Offset((col + 0.5f) * cell, (row + 0.5f) * cell)
-        }
-
-        fun drawGlyph(
-            piece: Int,
-            center: Offset,
-            scale: Float = 1f,
-            alpha: Float = 1f,
-            shadow: Boolean = false,
-        ) {
-            val type = pieceType(piece)
-            if (type == 0) return
-            val fontSizePx = cell * 0.76f * scale
-            val layout = textMeasurer.measure(
-                text = pieceGlyph(type),
-                style = TextStyle(fontSize = fontSizePx.toSp()),
-            )
-            val topLeft = Offset(
-                center.x - layout.size.width / 2f,
-                center.y - layout.size.height / 2f,
-            )
-            if (shadow) {
-                drawText(
-                    textLayoutResult = layout,
-                    color = Color.Black.copy(alpha = 0.35f * alpha),
-                    topLeft = Offset(topLeft.x, topLeft.y + cell * 0.03f),
-                )
-            }
-            val isWhite = piece > 0
-            val strokeColor = if (isWhite) whitePieceStroke else blackPieceStroke
-            val fillColor = if (isWhite) whitePieceFill else blackPieceFill
-            drawText(
-                textLayoutResult = layout,
-                color = strokeColor.copy(
-                    alpha = (if (isWhite) 0.86f else 0.5f) * alpha,
-                ),
-                topLeft = topLeft,
-                drawStyle = Stroke(width = cell * 0.022f * scale),
-            )
-            drawText(
-                textLayoutResult = layout,
-                color = fillColor.copy(alpha = alpha),
-                topLeft = topLeft,
-            )
-        }
-
-        for (row in 0..7) {
-            for (col in 0..7) {
-                val file = if (flipped) 7 - col else col
-                val rank = if (flipped) row else 7 - row
-                val square = squareOf(file, rank)
-                val isLight = (file + rank) % 2 == 1
-                drawRect(
-                    color = if (isLight) lightSquare else darkSquare,
-                    topLeft = cellTopLeft(col, row),
-                    size = Size(cell, cell),
-                )
-                if (lastMove != null && (square == lastMove.from || square == lastMove.to)) {
-                    drawRect(
-                        color = palette.accent.copy(alpha = 0.24f),
-                        topLeft = cellTopLeft(col, row),
-                        size = Size(cell, cell),
-                    )
-                }
-                if (square == selectedSquare) {
-                    drawRect(
-                        color = palette.accent.copy(alpha = 0.44f),
-                        topLeft = cellTopLeft(col, row),
-                        size = Size(cell, cell),
-                    )
-                }
-                if (square == checkSquare) {
-                    drawRect(
-                        color = palette.danger.copy(alpha = 0.55f),
-                        topLeft = cellTopLeft(col, row),
-                        size = Size(cell, cell),
-                    )
-                }
-                val targetCapture = selectedTargets[square]
-                if (targetCapture != null) {
-                    val center = Offset((col + 0.5f) * cell, (row + 0.5f) * cell)
-                    if (targetCapture) {
-                        drawCircle(
-                            color = palette.accent.copy(alpha = 0.86f),
-                            radius = cell * 0.42f,
-                            center = center,
-                            style = Stroke(width = cell * 0.07f),
-                        )
-                    } else {
-                        drawCircle(
-                            color = palette.accent.copy(alpha = 0.62f),
-                            radius = cell * 0.16f,
-                            center = center,
-                        )
-                    }
-                }
-                val coordinateColor = if (isLight) {
-                    Color(0xFF26292F).copy(alpha = 0.55f)
-                } else {
-                    Color(0xFFF5F1E8).copy(alpha = 0.62f)
-                }
-                if (row == 7) {
-                    val label = ('a' + file).toString()
-                    val layout = textMeasurer.measure(
-                        text = label,
-                        style = TextStyle(
-                            fontSize = (cell * 0.18f).toSp(),
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    )
-                    drawText(
-                        textLayoutResult = layout,
-                        color = coordinateColor,
-                        topLeft = Offset(
-                            (col + 1) * cell - layout.size.width - cell * 0.08f,
-                            (row + 1) * cell - layout.size.height - cell * 0.04f,
-                        ),
-                    )
-                }
-                if (col == 0) {
-                    val label = ('1' + rank).toString()
-                    val layout = textMeasurer.measure(
-                        text = label,
-                        style = TextStyle(
-                            fontSize = (cell * 0.18f).toSp(),
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    )
-                    drawText(
-                        textLayoutResult = layout,
-                        color = coordinateColor,
-                        topLeft = Offset(
-                            col * cell + cell * 0.08f,
-                            row * cell + cell * 0.04f,
-                        ),
-                    )
-                }
-            }
-        }
-
-        val animating = animatingMove
-        val progress = animationProgress.coerceIn(0f, 1f)
-        val hideDestination = animating != null && progress < 1f
-
-        for (square in 0..63) {
-            val piece = position.board[square]
-            if (piece == 0) continue
-            if (square == draggingFrom) continue
-            if (hideDestination && square == animating?.to) continue
-            drawGlyph(piece, squareCenter(square))
-        }
-
-        if (animating != null && progress < 1f) {
-            val movingPiece = position.board[animating.to]
-            if (movingPiece != 0) {
-                val start = squareCenter(animating.from)
-                val end = squareCenter(animating.to)
-                val center = Offset(
-                    start.x + (end.x - start.x) * progress,
-                    start.y + (end.y - start.y) * progress,
-                )
-                drawGlyph(movingPiece, center, shadow = true)
-            }
-        }
-
-        val dragSource = draggingFrom
-        val dragPoint = dragPosition
-        if (dragSource != null && dragPoint != null) {
-            val piece = position.board[dragSource]
-            if (piece != 0) {
-                drawGlyph(
-                    piece = piece,
-                    center = dragPoint,
-                    scale = 1.12f,
-                    alpha = 0.96f,
-                    shadow = true,
-                )
             }
         }
     }
@@ -1774,33 +1593,7 @@ private fun PieceGlyph(
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
 ) {
-    val textMeasurer = rememberTextMeasurer()
-    val isWhite = piece > 0
-    val fill = if (isWhite) Color(0xFFFAF6EC) else Color(0xFF20232A)
-    val stroke = if (isWhite) Color(0xFF23262B) else Color(0xFFE8E1D4)
-    Canvas(modifier = modifier) {
-        val side = min(size.width, size.height)
-        if (side <= 0f) return@Canvas
-        val layout = textMeasurer.measure(
-            text = pieceGlyph(pieceType(piece)),
-            style = TextStyle(fontSize = (side * 0.78f).toSp()),
-        )
-        val topLeft = Offset(
-            (size.width - layout.size.width) / 2f,
-            (size.height - layout.size.height) / 2f,
-        )
-        drawText(
-            textLayoutResult = layout,
-            color = stroke.copy(alpha = (if (isWhite) 0.86f else 0.55f) * alpha),
-            topLeft = topLeft,
-            drawStyle = Stroke(width = (side * 0.045f).coerceAtLeast(0.8f)),
-        )
-        drawText(
-            textLayoutResult = layout,
-            color = fill.copy(alpha = alpha),
-            topLeft = topLeft,
-        )
-    }
+    ChessPieceIcon(piece = piece, modifier = modifier, alpha = alpha)
 }
 
 @Composable
