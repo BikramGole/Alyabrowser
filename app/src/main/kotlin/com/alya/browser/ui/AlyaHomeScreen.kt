@@ -137,6 +137,7 @@ fun AlyaHomeScreen(
     incognito: Boolean = false,
     links: List<HomeLink>,
     onEditHome: () -> Unit,
+    onOpenChess: () -> Unit,
     onSearch: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
@@ -324,7 +325,42 @@ fun AlyaHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(if (compact) 14.dp else 18.dp))
+            Spacer(Modifier.height(if (compact) 10.dp else 12.dp))
+
+            Surface(
+                onClick = onOpenChess,
+                color = AlyaElevated,
+                shape = RoundedCornerShape(999.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    AlyaBorder.copy(alpha = 0.6f),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(
+                        "\u265E",
+                        color = AlyaAccent,
+                        fontSize = 16.sp,
+                    )
+                    Text(
+                        "Offline Chess",
+                        color = AlyaTextPrime,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Play vs computer",
+                        color = AlyaMuted,
+                        fontSize = 10.5.sp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
 
             Column(
                 modifier = Modifier.widthIn(max = contentWidth).fillMaxWidth(),
