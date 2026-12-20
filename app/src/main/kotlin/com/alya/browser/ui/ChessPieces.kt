@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -13,83 +14,516 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.toPath
-import com.alya.browser.chess.PieceType
-import com.alya.browser.chess.pieceType
 import kotlin.math.min
 
-private enum class PiecePathStyle { BODY, DETAIL, EYE }
+private data class PiecePathSpec(
+    val data: String,
+    val fill: Long?,
+    val stroke: Long?,
+    val strokeWidth: Float,
+    val cap: StrokeCap,
+    val join: StrokeJoin,
+    val evenOdd: Boolean,
+)
 
 private data class PiecePath(
     val path: Path,
-    val style: PiecePathStyle,
+    val fill: Color?,
+    val stroke: Color?,
+    val strokeWidth: Float,
+    val cap: StrokeCap,
+    val join: StrokeJoin,
 )
 
 private data class PieceArt(
     val paths: List<PiecePath>,
 )
 
-private val basePath = "M22 47h20l3 6H19zM17 53h30v5H17z"
-
-private fun body(data: String) = data to PiecePathStyle.BODY
-private fun detail(data: String) = data to PiecePathStyle.DETAIL
-private fun eye(data: String) = data to PiecePathStyle.EYE
-
-private fun artFor(type: Int): PieceArt {
-    val specs: List<Pair<String, PiecePathStyle>> = when (type) {
-        PieceType.PAWN -> listOf(
-            body("M25 14a7 7 0 1 0 14 0a7 7 0 1 0-14 0Z"),
-            body("M25 23c-1 7-5 10-6 17h26c-1-7-5-10-6-17a12 12 0 0 1-14 0Z"),
-            body(basePath),
-        )
-        PieceType.ROOK -> listOf(
-            body("M18 11h8v9h12v-9h8v15H18z"),
-            body("M23 26h18l-2 22H25z"),
-            body(basePath),
-        )
-        PieceType.KNIGHT -> listOf(
-            body("M20 49V37c0-8 5-15 14-21l8 4 7 10-8 5-3 14z"),
-            body("m34 22 8 2 5 6-8 2"),
-            eye("M35.5 28a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z"),
-            body(basePath),
-        )
-        PieceType.BISHOP -> listOf(
-            body("M32 9c-8 7-12 14-9 20 2 4 4 6 3 10h12c-1-4 1-6 3-10 3-6-1-13-9-20Z"),
-            detail("m28 20 8 9"),
-            body(basePath),
-        )
-        PieceType.QUEEN -> listOf(
-            body("M15.5 17a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0Z"),
-            body("M28.5 11a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0Z"),
-            body("M41.5 17a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0Z"),
-            body("M19 21l5 7-2 16h20l-2-16 5-7-9 5-4-10-4 10z"),
-            body(basePath),
-        )
-        PieceType.KING -> listOf(
-            body("M29 8h6v8h8v6h-8v6h-6v-6h-8v-6h8z"),
-            body("M25 29h14c-1 5 1 7 4 11l-2 7H23l-2-7c3-4 5-6 4-11Z"),
-            body(basePath),
-        )
-        else -> emptyList()
-    }
-    return PieceArt(
-        specs.map { (data, style) ->
-            PiecePath(
-                path = PathParser().parsePathString(data).toNodes().toPath(),
-                style = style,
-            )
-        },
-    )
-}
+private val pieceSpecs: Map<Int, List<PiecePathSpec>> = mapOf(
+    1 to listOf(
+        PiecePathSpec(
+            data = "M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = false,
+        ),
+    ),
+    -1 to listOf(
+        PiecePathSpec(
+            data = "M22.5 9a4 4 0 0 0-3.22 6.38 6.48 6.48 0 0 0-.87 10.65c-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47a6.46 6.46 0 0 0-.87-10.65A4.01 4.01 0 0 0 22.5 9z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = false,
+        ),
+    ),
+    2 to listOf(
+        PiecePathSpec(
+            data = "M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+    ),
+    -2 to listOf(
+        PiecePathSpec(
+            data = "M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.04-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-1-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-2 2.5-3c1 0 1 3 1 3",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.43-9.75a.5 1.5 30 1 1-.86-.5.5 1.5 30 1 1 .86.5",
+            fill = 0xFFECECEC,
+            stroke = 0xFFECECEC,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "m24.55 10.4-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34s-5.79-6.64-9.19-7.16z",
+            fill = 0xFFECECEC,
+            stroke = null,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+    ),
+    3 to listOf(
+        PiecePathSpec(
+            data = "M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.94 3-2 3-2z",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+    ),
+    -3 to listOf(
+        PiecePathSpec(
+            data = "M9 36c3.4-1 10.1.4 13.5-2 3.4 2.4 10.1 1 13.5 2 0 0 1.6.5 3 2-.7 1-1.6 1-3 .5-3.4-1-10.1.5-13.5-1-3.4 1.5-10.1 0-13.5 1-1.4.5-2.3.5-3-.5 1.4-2 3-2 3-2z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5",
+            fill = null,
+            stroke = 0xFFECECEC,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+    ),
+    4 to listOf(
+        PiecePathSpec(
+            data = "M9 39h27v-3H9zm3-3v-4h21v4zm-1-22V9h4v2h5V9h5v2h5V9h4v5",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "m34 14-3 3H14l-3-3",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M31 17v12.5H14V17",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "m31 29.5 1.5 2.5h-20l1.5-2.5",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11 14h23",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+    ),
+    -4 to listOf(
+        PiecePathSpec(
+            data = "M9 39h27v-3H9zm3.5-7 1.5-2.5h17l1.5 2.5zm-.5 4v-4h21v4z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M14 29.5v-13h17v13z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M14 16.5 11 14h23l-3 2.5zM11 14V9h4v2h5V9h5v2h5V9h4v5z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M12 35.5h21m-20-4h19m-18-2h17m-17-13h17M11 14h23",
+            fill = null,
+            stroke = 0xFFECECEC,
+            strokeWidth = 1.0f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+    ),
+    5 to listOf(
+        PiecePathSpec(
+            data = "M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0m16.5-4.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M41 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 8.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M33 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-14V25L7 14z",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+    ),
+    -5 to listOf(
+        PiecePathSpec(
+            data = "M3.25 12a2.75 2.75 0 1 0 5.5 0a2.75 2.75 0 1 0 -5.5 0Z",
+            fill = 0xFF000000,
+            stroke = null,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11.25 9a2.75 2.75 0 1 0 5.5 0a2.75 2.75 0 1 0 -5.5 0Z",
+            fill = 0xFF000000,
+            stroke = null,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M19.75 8a2.75 2.75 0 1 0 5.5 0a2.75 2.75 0 1 0 -5.5 0Z",
+            fill = 0xFF000000,
+            stroke = null,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M28.25 9a2.75 2.75 0 1 0 5.5 0a2.75 2.75 0 1 0 -5.5 0Z",
+            fill = 0xFF000000,
+            stroke = null,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M36.25 12a2.75 2.75 0 1 0 5.5 0a2.75 2.75 0 1 0 -5.5 0Z",
+            fill = 0xFF000000,
+            stroke = null,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11 38.5a35 35 1 0 0 23 0",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11 29a35 35 1 0 1 23 0m-21.5 2.5h20m-21 3a35 35 1 0 0 22 0m-23 3a35 35 1 0 0 24 0",
+            fill = null,
+            stroke = 0xFFECECEC,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+    ),
+    6 to listOf(
+        PiecePathSpec(
+            data = "M22.5 11.63V6M20 8h5",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10z",
+            fill = 0xFFFFFFFF,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+    ),
+    -6 to listOf(
+        PiecePathSpec(
+            data = "M22.5 11.6V6",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Butt,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11.5 37a22.3 22.3 0 0 0 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10z",
+            fill = 0xFF000000,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M20 8h5",
+            fill = null,
+            stroke = 0xFF000000,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Miter,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M32 29.5s8.5-4 6-9.7C34.1 14 25 18 22.5 24.6v2.1-2.1C20 18 9.9 14 7 19.9c-2.5 5.6 4.8 9 4.8 9",
+            fill = null,
+            stroke = 0xFFECECEC,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+        PiecePathSpec(
+            data = "M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0",
+            fill = null,
+            stroke = 0xFFECECEC,
+            strokeWidth = 1.5f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            evenOdd = true,
+        ),
+    ),
+)
 
 private val pieceArts: Map<Int, PieceArt> by lazy {
-    listOf(
-        PieceType.PAWN,
-        PieceType.KNIGHT,
-        PieceType.BISHOP,
-        PieceType.ROOK,
-        PieceType.QUEEN,
-        PieceType.KING,
-    ).associateWith(::artFor)
+    pieceSpecs.mapValues { (_, specs) ->
+        PieceArt(
+            specs.map { spec ->
+                val path = PathParser().parsePathString(spec.data).toNodes().toPath()
+                if (spec.evenOdd) path.fillType = PathFillType.EvenOdd
+                PiecePath(
+                    path = path,
+                    fill = spec.fill?.let(::Color),
+                    stroke = spec.stroke?.let(::Color),
+                    strokeWidth = spec.strokeWidth,
+                    cap = spec.cap,
+                    join = spec.join,
+                )
+            },
+        )
+    }
 }
 
 @Composable
@@ -98,16 +532,11 @@ internal fun ChessPieceIcon(
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
 ) {
-    val type = pieceType(piece)
-    if (type == 0) return
-    val art = pieceArts[type] ?: return
-    val isWhite = piece > 0
-    val fill = if (isWhite) Color(0xFFFFFDF5) else Color(0xFF201B28)
-    val outline = if (isWhite) Color(0xFF27232D) else Color(0xFFF4E5C6)
+    val art = pieceArts[piece] ?: return
     Canvas(modifier = modifier) {
         val side = min(size.width, size.height)
         if (side <= 0f) return@Canvas
-        val scale = side / 64f
+        val scale = side / 45f
         val dx = (size.width - side) / 2f
         val dy = (size.height - side) / 2f
         withTransform({
@@ -115,54 +544,23 @@ internal fun ChessPieceIcon(
             scale(scale, scale, pivot = Offset.Zero)
         }) {
             for (item in art.paths) {
-                if (item.style != PiecePathStyle.BODY) continue
-                drawPath(
-                    path = item.path,
-                    color = Color.Black.copy(alpha = 0.24f * alpha),
-                    style = Fill,
-                )
-            }
-        }
-        withTransform({
-            translate(dx, dy)
-            scale(scale, scale, pivot = Offset.Zero)
-        }) {
-            for (item in art.paths) {
-                when (item.style) {
-                    PiecePathStyle.BODY -> {
-                        drawPath(
-                            path = item.path,
-                            color = fill.copy(alpha = alpha),
-                            style = Fill,
-                        )
-                        drawPath(
-                            path = item.path,
-                            color = outline.copy(alpha = alpha),
-                            style = Stroke(
-                                width = 2.2f,
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-                    }
-                    PiecePathStyle.DETAIL -> {
-                        drawPath(
-                            path = item.path,
-                            color = outline.copy(alpha = alpha),
-                            style = Stroke(
-                                width = 2.5f,
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-                    }
-                    PiecePathStyle.EYE -> {
-                        drawPath(
-                            path = item.path,
-                            color = outline.copy(alpha = alpha),
-                            style = Fill,
-                        )
-                    }
+                item.fill?.let { fill ->
+                    drawPath(
+                        path = item.path,
+                        color = fill.copy(alpha = alpha),
+                        style = Fill,
+                    )
+                }
+                item.stroke?.let { stroke ->
+                    drawPath(
+                        path = item.path,
+                        color = stroke.copy(alpha = alpha),
+                        style = Stroke(
+                            width = item.strokeWidth,
+                            cap = item.cap,
+                            join = item.join,
+                        ),
+                    )
                 }
             }
         }
