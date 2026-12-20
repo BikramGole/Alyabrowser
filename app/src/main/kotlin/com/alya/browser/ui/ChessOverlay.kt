@@ -135,6 +135,25 @@ private fun capturedPieces(game: ChessGame, capturer: Int): List<Int> =
         if (captured != 0 && moverColor == capturer) captured else null
     }.sortedByDescending { abs(it) }
 
+private fun soundFor(game: ChessGame, playerColor: Int): ChessSound {
+    val record = game.history.lastOrNull() ?: return ChessSound.MOVE
+    return when {
+        game.status == GameStatus.CHECKMATE -> ChessSound.CHECKMATE
+        game.status == GameStatus.RESIGNED -> {
+            if (game.winner == playerColor) ChessSound.VICTORY else ChessSound.DEFEAT
+        }
+        game.status == GameStatus.DRAW_AGREED ||
+            game.status == GameStatus.STALEMATE ||
+            game.status == GameStatus.DRAW_FIFTY ||
+            game.status == GameStatus.DRAW_REPETITION ||
+            game.status == GameStatus.DRAW_INSUFFICIENT -> ChessSound.DRAW
+        game.isInCheck() -> ChessSound.CHECK
+        record.capturedPiece != 0 -> ChessSound.CAPTURE
+        record.move.isCastle -> ChessSound.CASTLE
+        else -> ChessSound.MOVE
+    }
+}
+
 private fun visualCell(square: Int, flipped: Boolean): Pair<Int, Int> {
     val file = fileOf(square)
     val rank = rankOf(square)
@@ -156,6 +175,7 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
     var thinking by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var showResignConfirm by remember { mutableStateOf(false) }
+    val sounds = rememberChessSoundPlayer()
 
     val legalMoves = remember(game) { game.legalMoves() }
     val selectedTargets = remember(legalMoves, selectedSquare, game.position) {
@@ -172,6 +192,7 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
     fun applyMoveInternal(move: ChessMove) {
         val next = game.makeMove(move) ?: return
         game = next
+        sounds.play(soundFor(next, playerColor))
         selectedSquare = null
         pendingPromotion = null
         notice = null
@@ -236,6 +257,7 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
         }
         if (aiScore <= acceptThreshold) {
             game = game.agreeDraw()
+            sounds.play(ChessSound.DRAW)
             selectedSquare = null
             pendingPromotion = null
             notice = "Computer accepted the draw."
@@ -300,6 +322,7 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
             val next = snapshot.makeMove(aiMove)
             if (next != null) {
                 game = next
+                sounds.play(soundFor(next, playerColor))
                 selectedSquare = null
                 pendingPromotion = null
                 notice = null
@@ -625,6 +648,7 @@ private fun ChessGameSurface(onDismiss: () -> Unit) {
         ResignDialog(
             onConfirm = {
                 game = game.resign(playerColor)
+                sounds.play(ChessSound.DEFEAT)
                 selectedSquare = null
                 pendingPromotion = null
                 notice = null
@@ -1410,12 +1434,15 @@ private fun ChessBoard(
     onClearSelection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalAlyaPalette.current
     val focusRequesters = remember { List(64) { FocusRequester() } }
-    val lightSquare = Color(0xFFC7C0B4)
-    val darkSquare = Color(0xFF746C78)
-    val lightCoordinate = Color(0xFF26292F).copy(alpha = 0.68f)
-    val darkCoordinate = Color(0xFFF5F1E8).copy(alpha = 0.76f)
+    val lightSquare = Color(0xFFF0D9B5)
+    val darkSquare = Color(0xFFB58863)
+    val lightCoordinate = Color(0xFF6B4A32).copy(alpha = 0.84f)
+    val darkCoordinate = Color(0xFFFFF3DE).copy(alpha = 0.88f)
+    val lastMoveTint = Color(0xFF9BC700).copy(alpha = 0.40f)
+    val selectedTint = Color(0xFF20B2AA).copy(alpha = 0.52f)
+    val checkTint = Color(0xFFE53935).copy(alpha = 0.62f)
+    val targetTint = Color(0xFF1B5E20)
 
     fun focusNeighbor(square: Int, deltaRow: Int, deltaCol: Int) {
         val (col, row) = visualCell(square, flipped)
@@ -1463,28 +1490,28 @@ private fun ChessBoard(
                             .background(if (isLight) lightSquare else darkSquare)
                             .then(
                                 if (isLastMove) {
-                                    Modifier.background(palette.accent.copy(alpha = 0.26f))
+                                    Modifier.background(lastMoveTint)
                                 } else {
                                     Modifier
                                 },
                             )
                             .then(
                                 if (selected) {
-                                    Modifier.background(palette.accent.copy(alpha = 0.44f))
+                                    Modifier.background(selectedTint)
                                 } else {
                                     Modifier
                                 },
                             )
                             .then(
                                 if (isCheckedKing) {
-                                    Modifier.background(palette.danger.copy(alpha = 0.55f))
+                                    Modifier.background(checkTint)
                                 } else {
                                     Modifier
                                 },
                             )
                             .then(
                                 if (focused) {
-                                    Modifier.border(2.dp, palette.accent)
+                                    Modifier.border(2.dp, Color(0xFF1565C0))
                                 } else {
                                     Modifier
                                 },
@@ -1533,7 +1560,7 @@ private fun ChessBoard(
                         if (piece != 0) {
                             ChessPieceIcon(
                                 piece = piece,
-                                modifier = Modifier.fillMaxSize(0.84f),
+                                modifier = Modifier.fillMaxSize(0.96f),
                             )
                         }
                         if (targetCapture != null) {
@@ -1543,7 +1570,7 @@ private fun ChessBoard(
                                         .fillMaxSize(0.86f)
                                         .border(
                                             width = 3.dp,
-                                            color = palette.accent.copy(alpha = 0.9f),
+                                            color = targetTint.copy(alpha = 0.78f),
                                             shape = CircleShape,
                                         ),
                                 )
@@ -1552,7 +1579,7 @@ private fun ChessBoard(
                                     modifier = Modifier
                                         .fillMaxSize(0.26f)
                                         .background(
-                                            color = palette.accent.copy(alpha = 0.72f),
+                                            color = targetTint.copy(alpha = 0.62f),
                                             shape = CircleShape,
                                         ),
                                 )
@@ -1560,7 +1587,7 @@ private fun ChessBoard(
                         }
                         if (col == 0) {
                             Text(
-                                rank.toString(),
+                                (rank + 1).toString(),
                                 color = coordinateColor,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.SemiBold,
