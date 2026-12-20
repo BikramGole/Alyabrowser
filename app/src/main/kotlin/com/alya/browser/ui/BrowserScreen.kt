@@ -97,6 +97,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Splitscreen
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Stop
@@ -297,6 +298,7 @@ fun BrowserScreen(
     var showWebApps by rememberSaveable { mutableStateOf(false) }
     var showWebNotifications by rememberSaveable { mutableStateOf(false) }
     var showTranslate by rememberSaveable { mutableStateOf(false) }
+    var showChess by rememberSaveable { mutableStateOf(false) }
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showReader by rememberSaveable { mutableStateOf(false) }
     var readerContent by remember { mutableStateOf<String?>(null) }
@@ -531,6 +533,7 @@ fun BrowserScreen(
         BackHandler(enabled = showWebApps) { showWebApps = false }
         BackHandler(enabled = showWebNotifications) { showWebNotifications = false }
         BackHandler(enabled = showTranslate) { showTranslate = false }
+        BackHandler(enabled = showChess) { showChess = false }
         BackHandler(enabled = capturedBitmap != null) { capturedBitmap = null }
         BackHandler(enabled = showAssistant) { showAssistant = false }
         BackHandler(enabled = browser.permissionPrompt != null) { browser.dismissPermissionPrompt() }
@@ -739,6 +742,24 @@ fun BrowserScreen(
                     showWebNotifications = true
                 },
                 onOpenReader = { openReader() },
+                onOpenChess = {
+                    showAssistant = false
+                    showSettings = false
+                    showHistory = false
+                    showBookmarks = false
+                    showDownloads = false
+                    showHomeCustomize = false
+                    showExtensions = false
+                    showReader = false
+                    showPrivacy = false
+                    showPermissions = false
+                    showPasswords = false
+                    showBlockedSites = false
+                    showWebApps = false
+                    showWebNotifications = false
+                    showTranslate = false
+                    showChess = true
+                },
                 onNewIncognitoTab = { browser.openTab(incognito = true) },
                 onToggleDesktopMode = { onDesktopModeChange(!desktopMode) },
                 onToggleLightTheme = {
@@ -830,6 +851,24 @@ fun BrowserScreen(
                                     incognito = activeTab?.incognito == true,
                                     links = homeLinks,
                                     onEditHome = { showHomeCustomize = true },
+                                    onOpenChess = {
+                                        showAssistant = false
+                                        showSettings = false
+                                        showHistory = false
+                                        showBookmarks = false
+                                        showDownloads = false
+                                        showHomeCustomize = false
+                                        showExtensions = false
+                                        showReader = false
+                                        showPrivacy = false
+                                        showPermissions = false
+                                        showPasswords = false
+                                        showBlockedSites = false
+                                        showWebApps = false
+                                        showWebNotifications = false
+                                        showTranslate = false
+                                        showChess = true
+                                    },
                                     onSearch = { query ->
                                         if (query.isNotBlank()) {
                                             isEditingAddress = false
@@ -1166,6 +1205,11 @@ fun BrowserScreen(
             onDismiss = { capturedBitmap = null },
         )
 
+        ChessOverlay(
+            visible = showChess,
+            onDismiss = { showChess = false },
+        )
+
         BlockedNavigationOverlay(
             blocked = browser.blockedNavigation,
             onDismiss = { browser.dismissBlockedNavigation() },
@@ -1223,6 +1267,7 @@ private fun AddressToolbar(
     onOpenTranslate: () -> Unit,
     onOpenWebNotifications: () -> Unit,
     onOpenReader: () -> Unit,
+    onOpenChess: () -> Unit,
     onNewIncognitoTab: () -> Unit,
     onToggleDesktopMode: () -> Unit,
     onToggleLightTheme: () -> Unit,
@@ -1383,6 +1428,14 @@ private fun AddressToolbar(
                     onClick = {
                         menuExpanded = false
                         onOpenWebApps()
+                    },
+                )
+                BrowserMenuItem(
+                    icon = Icons.Rounded.SportsEsports,
+                    label = "Offline chess",
+                    onClick = {
+                        menuExpanded = false
+                        onOpenChess()
                     },
                 )
                 if (!activeTab?.url.isNullOrBlank()) {
