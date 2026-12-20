@@ -80,6 +80,20 @@ class ChessEngineTest {
     }
 
     @Test
+    fun capturesOpponentPieceAndRecordsIt() {
+        val game = ChessGame(ChessPosition.fromFen("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1"))
+        val capture = game.legalMoves().firstOrNull {
+            it.from == parseSquare("e4") && it.to == parseSquare("d5")
+        }
+        assertNotNull(capture)
+        val next = game.makeMove(capture!!)!!
+        assertEquals(WHITE * PieceType.PAWN, next.position.board[parseSquare("d5")])
+        assertEquals(0, next.position.board[parseSquare("e4")])
+        assertEquals(BLACK * PieceType.PAWN, next.history.last().capturedPiece)
+        assertEquals("exd5", next.history.last().san)
+    }
+
+    @Test
     fun promotesPawnWithChosenPiece() {
         val game = ChessGame(ChessPosition.fromFen("4k3/P7/8/8/8/8/8/4K3 w - - 0 1"))
         val promotions = game.legalMoves().filter {
