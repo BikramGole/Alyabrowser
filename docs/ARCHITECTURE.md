@@ -19,7 +19,7 @@ Alya is a large-screen-first Android browser built with Kotlin, Jetpack Compose,
 - `BrowserActionParser` maps direct user text or final speech results (with optional `"Hey Alya"` / `"Alya"` wake-phrase stripping) to allowlisted `BrowserAction`s. Web searches use the selected `SearchEngine`; new tabs and last-tab resets land on the Alya home surface.
 - `VoiceController` and `VoiceStateMachine` own `SpeechRecognizer` and `TextToSpeech` lifecycles on the main thread, preventing overlapping recognition requests and separating interim/final/speaking states.
 - `AiOrchestrator`, `AiActionValidator`, and `OpenRouterClient` separate untrusted model JSON parsing, schema version 1 validation, allowlist authorization, and HTTPS transport.
-- `ChessEngine` owns pure-Kotlin board state, legal-move generation, castling, en passant, promotion, SAN notation, checkmate/stalemate detection, and draw rules; `ChessAi` provides offline alpha-beta search, quiescence, positional evaluation, and four difficulty levels. `ChessOverlay` owns the adaptive setup and game UI, drag/tap input, promotion and resignation dialogs, move history, captured pieces, and AI turn scheduling without exposing any network or native bridge.
+- `ChessEngine` owns pure-Kotlin board state, legal-move generation, castling, en passant, promotion, SAN notation, checkmate/stalemate detection, and draw rules; `ChessAi` provides offline alpha-beta search, quiescence, positional evaluation, and four difficulty levels. `ChessOverlay` owns the adaptive setup and game UI, click/tap and keyboard square input, SVG-derived vector pieces, promotion and resignation dialogs, move history, captured pieces, and AI turn scheduling without exposing any network or native bridge.
 
 ## Browser security
 
